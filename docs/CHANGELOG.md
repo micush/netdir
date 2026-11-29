@@ -1,5 +1,21 @@
 # Changelog
 
+## [v251] - 2026-11-29 — Anycast: one eye beside a password, not two
+
+### Fixed
+- **The BGP neighbor Password and OSPF Key boxes on the Anycast page had two eye buttons that did the same thing.**
+  - The page drew its own 👁 button (`withEye` in `anycast.js`), and the GUI-wide eye that every password box gets was added next to it.
+  - The page's own button is gone, so only the GUI-wide eye is left, the same as every other password box.
+  - Its unused CSS (`.pwwrap`, `.pweye`) is removed too.
+  - This is the same change as FileDirector v123, FlowDirector v63 and LogDirector v61.
+
+### Verified
+- gofmt, `go build`, `go vet ./...`, `go test -race -count=1 ./...`, `CGO_ENABLED=0 go vet ./...` and `CGO_ENABLED=0 go test ./...`, builds for linux amd64, arm64, arm, 386 and riscv64, and `node --check` of every script.
+- Nothing else uses `withEye`, `.pwwrap` or `.pweye`.
+
+### Not verified
+- The Anycast page in a browser. The boxes are plain password inputs now, which the GUI-wide eye decorates on every other page.
+
 ## [v250] - 2026-11-28 — the Go code is split into packages, and the GUI into one script per page
 
 ### Changed
