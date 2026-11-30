@@ -1,5 +1,26 @@
 # Changelog
 
+## [v255] - 2026-11-30 — Updates fetched in pieces
+
+### Changed
+- **A new release reaches every node over a lossy link** (`srcfetch.go`). A node that took the new source from another one asked for the whole archive in one request, with 60 s (and only 40 s of its update turn) to get it. A link that drops packets cut or stalled that one transfer, the node marked the version as failed, and the cluster held the rolling update. Now:
+  - A node starts fetching a newer release as soon as another node offers it, in the background, without waiting for its turn. By its turn the release is usually already there.
+  - It fetches the archive in 256 KB pieces (`POST /cluster/source/chunk`). Each piece has 30 s and 4 tries. A round that gives up is tried again after 5 s, then up to 1 min, from where it stopped: what has arrived is kept in a part file in the state directory (`update/fetch/`), so nothing is fetched twice, even after a restart.
+  - Any node that has the same release can serve the next pieces (the archive's SHA-256 is the same on all of them, `GET /cluster/source/info`), so a bad link to one node is worked around.
+  - The whole archive is checked against its SHA-256 before it is staged.
+  - When its turn comes and the release is not all there yet, the node waits ("fetching vN from the other nodes") instead of failing, and the nodes after it do not wait for a node that is still fetching.
+  - Update ▸ Nodes and `--update-status` show "fetching vN 42%" (and "trying again: …" after a failed round).
+  - From a node older than this one (no pieces), it still takes the whole archive, now with 5 minutes.
+
+### Verified
+- Tests (`fetch_test.go`) through a proxy that cuts connections: the old whole pull fails where the pieces get through; a link that cuts most connections still delivers the release byte for byte; a stopped fetch resumes where it stopped; a wrong SHA-256 is refused; a dead node is skipped for the next one; a node older than this one is fetched from whole; the background fetch starts by itself and the rolling order does not wait for a node that is fetching.
+- `gofmt`, `go vet ./...`, `go test -race ./...`, `node --check` of every script.
+
+### Not verified
+- A real lossy WAN link. The test machine has no `tc netem`, and on loopback even 15% packet loss (dropped with iptables) did not break the old whole-archive transfer, so the live run could not show the old failure. The proxy tests above do: they cut connections the way a lossy link does, and the old transfer fails there while the pieces get through.
+- The nodes running v254 and older still use the whole-archive pull when they fetch from each other. The pieces start helping from the update *after* this one (a v255 node fetching v256). This update itself still goes out the old way to the nodes that fetch it from others: if a node fails it, `--update` on that node with the archive gets it there.
+
+
 ## [v254] - 2026-11-30 — Re-release of v253
 
 ### Changed
