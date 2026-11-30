@@ -1,5 +1,68 @@
 # Changelog
 
+## [v253] - 2026-11-30 — LogDirector: `device_resources`, `show host` and `show shipping`
+
+### Added
+- **`device_resources` works for `logdir` devices, as it does for `flowdir` since v252.** It needs LogDirector v62 or later, which has the MCP tool `get_host_stats`.
+  - CPU, memory (and swap) and every filesystem come from the node serving the endpoint, or from the node the option `node` names (its host name or cluster address).
+  - `details.protocols.nodes` has one line for every node of the cluster.
+  - An older LogDirector gets "LogDirector has no get_host_stats: it needs v62 or later", which still counts as "not supported". Before, a `logdir` device answered "not supported" without asking.
+- `show host [range=…]` on a `logdir` device runs `get_host_stats`.
+- **`show shipping` on a `logdir` device runs `logs_shipping`:** where each node sends the logs on to, each destination's state and how far behind it is. LogDirector has had the tool for a while, but this driver had no way to run it. It takes no arguments.
+- README, the device help (Configure ▸ Devices ▸ ?), CLAUDE.md and the `Options` comment say so.
+
+### Changed
+- The "needs a newer version" error names the version each product needs: FlowDirector v65, LogDirector v62 (`collectorSpec.hostSince`).
+- When the option `node` names a node that did not answer, the error gives its cluster address too: `node vm (127.0.0.1:21202): not reachable`. Two nodes can have the same host name.
+
+### Verified
+- gofmt, `go build`, `go vet ./...`, `go test -race -count=1 ./...`, `CGO_ENABLED=0 go vet ./...` and `CGO_ENABLED=0 go test ./...`, builds for linux amd64, arm64, arm, 386 and riscv64, `node --check` of every script, and `sh tools/leaktest.sh` (1838 answers from 50 platforms, clean).
+- New tests, against the TLS stub of an MCP endpoint:
+  - `TestLogdirResourcesAndShipping`: resources, the option `node`, `show host`, `show shipping` (sent as `logs_shipping {}`), the refusal of arguments to either, and the names listed for an unknown show.
+  - `TestCollectorResourcesOld` (was `TestFlowdirResourcesOld`): an older FlowDirector names v65, an older LogDirector v62; both are still `ErrUnsupported`.
+- **Against a real two-node LogDirector v62 cluster with `devprobe`:**
+  - `-op resources` gave real CPU, memory and three filesystems, with both nodes in `nodes`.
+  - With `options.node` set to node 2's cluster address, it gave node 2's own reading.
+  - `show shipping` and `show host range=15m` both answered.
+  - With node 2 stopped: node 2 was `reachable: false`, and the device pinned to it answered "not reachable". That run used the old error text; the address was added after it and is covered by the unit test.
+
+### Not verified
+- LogDirector nodes on separate machines through a real gateway's `device_resources`.
+- `show shipping` with real destinations: the live cluster had none configured, so its answer was an empty list.
+
+## [v252] - 2026-11-30 — FlowDirector: `device_resources` (CPU, memory, disks of every node)
+
+### Added
+- **`device_resources` works for `flowdir` devices (`device/logdir.go`).** It needs FlowDirector v65 or later, which has the MCP tool `get_host_stats`.
+  - Before, it answered "not supported on this platform", and CPU could not be read at all.
+  - CPU, memory (and swap) and every filesystem come from the node serving the endpoint. With the device option `node` (a node's name or cluster address), they come from that node instead. FlowDirector's tools take no node, so the driver asks once and picks that node out of the answer.
+  - `details.protocols.nodes` has one line for every node of the cluster: CPU, memory, swap, the fullest filesystem, disk I/O and load now, and the average and peak of CPU and memory over the last hour. A node that did not answer has `error`. So one call covers the whole cluster.
+  - An older FlowDirector gets a clear error that it needs v65 or later. That error still counts as "not supported".
+  - LogDirector has no such tool and stays unsupported, without a call.
+- `show host [range=15m|1h|6h|1d|7d|30d]` on a `flowdir` device runs `get_host_stats` itself.
+- `tools/devprobe` takes `-op resources`.
+- README, the device help (Configure ▸ Devices ▸ ?) and the `Options` comment say so.
+
+### Fixed
+- **`device_resources` on `dnsdir`, `ntpdir`, `netdir` and now `flowdir` put the load average into `one_min_percent` and `five_min_percent`.**
+  - Those fields are CPU percentages averaged over 1 and 5 minutes, as a switch gives them. A load of 1.94 on 2 cores read as "1.94 % CPU".
+  - They are now left out for these platforms. The load average stays in `details.protocols.load`, and `cpu.now_percent` is unchanged.
+  - The director's mapping is now one function shared by both drivers, `resourcesFromHostNow`.
+- **`tools/leaktest.sh` checked nothing since v250.** It ran `TestLeakEveryDriver` in the main package after that test had moved to `internal/mcp` ("no tests to run"). It now runs it there and reports 1829 answers from 50 platforms, all clean.
+- The leak recorder (`wrapLeak`) has a case for drivers with only raw changes and resources (logdir, flowdir). Before, their answers were not recorded, and the new resources answers would not have been checked either.
+
+### Verified
+- gofmt, `go build`, `go vet ./...`, `go test -race -count=1 ./...`, `CGO_ENABLED=0 go vet ./...` and `CGO_ENABLED=0 go test ./...`, builds for linux amd64, arm64, arm, 386 and riscv64, `node --check` of every script, and `sh tools/leaktest.sh` (now really run).
+- New tests, against the TLS stub of an MCP endpoint:
+  - `TestFlowdirResources`: a cluster of three with one node that did not answer. It checks this node's CPU, memory, swap and filesystems, the per-node lines, that no `node` is sent, the option `node` by name and by address, a node that did not answer, an unknown node naming the real ones, and `show host` with a good and bad range.
+  - `TestFlowdirResourcesOld`: an older FlowDirector says "v65" and is still `ErrUnsupported`; LogDirector makes no call.
+  - `TestDirectorReads` now requires the load to stay out of the percent fields.
+- **Against a real FlowDirector v65 node (`devprobe -op resources`):** real CPU, memory and three filesystems, the `nodes` line, and the same with `options.node`.
+
+### Not verified
+- A FlowDirector cluster on several machines through a real gateway's `device_resources`. The driver was run with devprobe against one live node. FlowDirector's two-node answer was checked over `/mcp` with curl, and the driver's handling of several nodes by the stub test.
+- Field names come from FlowDirector v65's own code, which these drivers were tested against. No other version was tried.
+
 ## [v251] - 2026-11-29 — Anycast: one eye beside a password, not two
 
 ### Fixed

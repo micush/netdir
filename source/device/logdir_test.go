@@ -173,3 +173,137 @@ func TestUnknownPlatformTolerance(t *testing.T) {
 		t.Errorf("open: %v", err)
 	}
 }
+
+// flowdirHostStats is FlowDirector v65's get_host_stats for a cluster of three: this node, a replica and a node that did not answer.
+func flowdirHostStats() J {
+	now := func(cpu, mem float64) J {
+		return J{"at": 1, "cores": 4, "cpu_pct": cpu, "load": []any{0.5, 0.4, 0.3}, "mem_total": 6000, "mem_used": 6000 * mem / 100, "mem_pct": mem,
+			"swap_total": 1000, "swap_used": 100, "io_pct": 2.0, "fs": []any{J{"mount": "/", "total": 1000, "used": 300, "pct": 30.0}, J{"mount": "/var", "total": 500, "used": 450, "pct": 90.0}},
+			"ifaces": []any{J{"name": "eth0", "up": true}}}
+	}
+	return J{"range": "1h", "node": "fl1", "now": now(12.5, 40),
+		"nodes": []any{
+			J{"name": "fl1", "addr": "10.0.0.1:11155", "role": "primary", "this_node": true, "reachable": true, "now": now(12.5, 40), "cpu_avg_pct": 10.0, "cpu_peak_pct": 55.0, "mem_avg_pct": 39.0, "mem_peak_pct": 41.0},
+			J{"name": "fl2", "addr": "10.0.0.2:11155", "role": "replica", "reachable": true, "now": now(77.0, 20), "cpu_avg_pct": 70.0, "cpu_peak_pct": 99.0, "mem_avg_pct": 20.0, "mem_peak_pct": 22.0},
+			J{"name": "fl3", "addr": "10.0.0.3:11155", "role": "replica", "reachable": true, "error": "no answer in time"}}}
+}
+
+func TestFlowdirResources(t *testing.T) {
+	tools := flowdirTools()
+	tools["get_host_stats"] = flowdirHostStats()
+	d, st := dirStub(t, tools)
+	d.Platform = "flowdir"
+	ctx := context.Background()
+	drv := open(t, d, Credential{Token: "ROKEY"})
+	r, err := drv.(Resourcer).Resources(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.CPU == nil || r.CPU.Now != 12.5 || r.CPU.OneMin != 0 || r.Details.Protocols["load"] == nil || len(r.Memory) != 2 || r.Memory[0].UsedPercent != 40 || r.Memory[1].Name != "swap" {
+		t.Fatalf("this node: %+v %+v", r.CPU, r.Memory)
+	}
+	if len(r.Storage) != 2 || r.Storage[1].Name != "/var" || r.Storage[1].UsedPercent != 90 {
+		t.Fatalf("storage: %+v", r.Storage)
+	}
+	if r.Details.Protocols["node"] != "fl1" {
+		t.Errorf("node: %v", r.Details.Protocols["node"])
+	}
+	nodes, _ := r.Details.Protocols["nodes"].([]map[string]any)
+	if len(nodes) != 3 || nodes[1]["cpu_percent"] != 77.0 || nodes[1]["cpu_peak_percent"] != 99.0 || nodes[0]["disk_mount"] != "/var" || nodes[0]["disk_percent"] != 90.0 {
+		t.Fatalf("nodes: %v", nodes)
+	}
+	if nodes[2]["error"] != "no answer in time" || nodes[2]["cpu_percent"] != nil {
+		t.Errorf("the node that did not answer: %v", nodes[2])
+	}
+	if last := st.calls[len(st.calls)-1]; last != `get_host_stats {"range":"1h"}` {
+		t.Errorf("the call: %s (FlowDirector's tools take no node)", last)
+	}
+
+	// the option node picks another node out of the same answer, by name or by address; the tool is still asked without one
+	for _, n := range []string{"fl2", "10.0.0.2"} {
+		d.Options = map[string]string{"node": n}
+		r, err = open(t, d, Credential{Token: "ROKEY"}).(Resourcer).Resources(ctx)
+		if err != nil || r.CPU.Now != 77 || r.Details.Protocols["node"] != "fl2" {
+			t.Errorf("node=%s: %v %+v", n, err, r.CPU)
+		}
+		if strings.Contains(st.calls[len(st.calls)-1], `"node"`) {
+			t.Errorf("node=%s was sent: %s", n, st.calls[len(st.calls)-1])
+		}
+	}
+	d.Options = map[string]string{"node": "fl3"}
+	if _, err = open(t, d, Credential{Token: "ROKEY"}).(Resourcer).Resources(ctx); err == nil || !strings.Contains(err.Error(), "node fl3 (10.0.0.3:11155): no answer in time") {
+		t.Errorf("a node that did not answer: %v", err)
+	}
+	d.Options = map[string]string{"node": "fl9"}
+	if _, err = open(t, d, Credential{Token: "ROKEY"}).(Resourcer).Resources(ctx); err == nil || !strings.Contains(err.Error(), "fl1, fl2, fl3") {
+		t.Errorf("an unknown node: %v", err)
+	}
+	d.Options = nil
+
+	// show host takes range and nothing else
+	if out, err := drv.Show(ctx, "show host range=6h"); err != nil || !strings.Contains(out, "cpu_pct") || st.calls[len(st.calls)-1] != `get_host_stats {"range":"6h"}` {
+		t.Errorf("show host: %v %s", err, st.calls[len(st.calls)-1])
+	}
+	for _, bad := range []string{"show host range=2y", "show host cpu", "show host node=fl2"} {
+		if _, err := drv.Show(ctx, bad); err == nil {
+			t.Errorf("%s was taken", bad)
+		}
+	}
+}
+
+// An older FlowDirector or LogDirector has no get_host_stats: Resources names the version each needs and is still "not supported".
+func TestCollectorResourcesOld(t *testing.T) {
+	for _, c := range []struct {
+		plat, product, since string
+		tools                map[string]any
+	}{{"flowdir", "FlowDirector", "v65", flowdirTools()}, {"logdir", "LogDirector", "v62", logdirTools()}} {
+		d, _ := dirStub(t, c.tools)
+		d.Platform = c.plat
+		_, err := open(t, d, Credential{Token: "ROKEY"}).(Resourcer).Resources(context.Background())
+		if err == nil || !errors.Is(err, ErrUnsupported) || !strings.Contains(err.Error(), c.product+" has no get_host_stats: it needs "+c.since) {
+			t.Errorf("an old %s: %v", c.product, err)
+		}
+	}
+}
+
+// LogDirector v62 answers get_host_stats as FlowDirector v65 does: Resources, the option node and show host work the same, and
+// show shipping runs logs_shipping, which takes nothing.
+func TestLogdirResourcesAndShipping(t *testing.T) {
+	tools := logdirTools()
+	tools["get_host_stats"] = flowdirHostStats()
+	tools["logs_shipping"] = J{"nodes": []any{J{"node": "fl1", "destinations": []any{J{"name": "siem", "state": "ok", "behind_s": 0}}}}}
+	d, st := dirStub(t, tools)
+	d.Platform = "logdir"
+	ctx := context.Background()
+	drv := open(t, d, Credential{Token: "ROKEY"})
+	r, err := drv.(Resourcer).Resources(ctx)
+	if err != nil || r.CPU == nil || r.CPU.Now != 12.5 || r.Details.Protocols["node"] != "fl1" || len(r.Storage) != 2 {
+		t.Fatalf("resources: %v %+v", err, r)
+	}
+	if nodes, _ := r.Details.Protocols["nodes"].([]map[string]any); len(nodes) != 3 {
+		t.Errorf("nodes: %v", r.Details.Protocols["nodes"])
+	}
+	d.Options = map[string]string{"node": "fl2"}
+	if r, err := open(t, d, Credential{Token: "ROKEY"}).(Resourcer).Resources(ctx); err != nil || r.CPU.Now != 77 {
+		t.Errorf("node=fl2: %v", err)
+	}
+	if strings.Contains(st.calls[len(st.calls)-1], `"node"`) {
+		t.Errorf("a node was sent: %s", st.calls[len(st.calls)-1])
+	}
+	if _, err := drv.Show(ctx, "show host range=7d"); err != nil || st.calls[len(st.calls)-1] != `get_host_stats {"range":"7d"}` {
+		t.Errorf("show host: %v %s", err, st.calls[len(st.calls)-1])
+	}
+	out, err := drv.Show(ctx, "show shipping")
+	if err != nil || !strings.Contains(out, "siem") || st.calls[len(st.calls)-1] != "logs_shipping {}" {
+		t.Errorf("show shipping: %v %s %s", err, out, st.calls[len(st.calls)-1])
+	}
+	for _, bad := range []string{"show shipping node=fl2", "show shipping siem", "show host failed", "show host range=1y"} {
+		if _, err := drv.Show(ctx, bad); err == nil {
+			t.Errorf("%s was taken", bad)
+		}
+	}
+	_, err = drv.Show(ctx, "show nosuch")
+	if err == nil || !strings.Contains(err.Error(), "host") || !strings.Contains(err.Error(), "shipping") {
+		t.Errorf("the list of names: %v", err)
+	}
+}

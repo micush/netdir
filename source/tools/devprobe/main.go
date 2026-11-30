@@ -23,7 +23,7 @@ import (
 func main() {
 	inv := flag.String("inventory", "", "the inventory file: {\"devices\": [...], \"device_credentials\": [...]}")
 	target := flag.String("target", "all", "the devices: a name, tag:TAG, platform:PLATFORM or all, comma-separated")
-	op := flag.String("op", "facts", "facts, interfaces, neighbors, config or show")
+	op := flag.String("op", "facts", "facts, interfaces, neighbors, config, resources or show")
 	cmd := flag.String("cmd", "", "the command for -op show")
 	timeout := flag.Duration("timeout", 30*time.Second, "the time each device has")
 	flag.Parse()
@@ -72,6 +72,12 @@ func main() {
 			return d.Config(ctx)
 		case "show":
 			return d.Show(ctx, *cmd)
+		case "resources":
+			r, ok := d.(device.Resourcer)
+			if !ok {
+				return nil, device.ErrUnsupported
+			}
+			return r.Resources(ctx)
 		}
 		return nil, fmt.Errorf("op %q: facts, interfaces, neighbors, config or show", *op)
 	})

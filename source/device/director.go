@@ -228,10 +228,15 @@ func (m *director) Resources(ctx context.Context) (Resources, error) {
 	if err != nil {
 		return Resources{}, err
 	}
+	return resourcesFromHostNow(now), nil
+}
+
+// resourcesFromHostNow turns one node's host reading (the "now" of get_host_stats, the same on every director and on
+// FlowDirector) into Resources.
+func resourcesFromHostNow(now map[string]any) Resources {
+	// one_min/five_min are CPU percentages averaged over 1 and 5 minutes (as a switch gives them); the load average is not a
+	// percentage, so it stays in Details ("load") and is not put there.
 	r := Resources{CPU: &CPU{Now: flt(now["cpu_pct"])}}
-	if l, ok := now["load"].([]any); ok && len(l) >= 2 {
-		r.CPU.OneMin, r.CPU.FiveMin = flt(l[0]), flt(l[1])
-	}
 	total, used := int64(num(now["mem_total"])), int64(num(now["mem_used"]))
 	r.Memory = []Memory{{Name: "memory", Total: total, Used: used, Free: total - used, UsedPercent: flt(now["mem_pct"])}}
 	if st := int64(num(now["swap_total"])); st > 0 {
@@ -244,7 +249,7 @@ func (m *director) Resources(ctx context.Context) (Resources, error) {
 	}
 	r.Details = Routing{Protocols: map[string]any{"cores": now["cores"], "load": now["load"], "io_percent": now["io_pct"],
 		"rx_bps": now["rx_bps"], "tx_bps": now["tx_bps"], "net_util_percent": now["net_util_pct"]}}
-	return r, nil
+	return r
 }
 
 // ---- show <name>: the director's read tools ----

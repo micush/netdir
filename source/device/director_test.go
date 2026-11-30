@@ -122,7 +122,7 @@ func TestDirectorReads(t *testing.T) {
 		t.Fatalf("neighbors: %v %+v", err, ns)
 	}
 	r, err := drv.(Resourcer).Resources(ctx)
-	if err != nil || r.CPU == nil || r.CPU.Now != 25.5 || r.CPU.OneMin != 1.5 || len(r.Memory) != 1 || r.Memory[0].Free != 3520 || len(r.Storage) != 1 || r.Storage[0].Free != 799 {
+	if err != nil || r.CPU == nil || r.CPU.Now != 25.5 || r.CPU.OneMin != 0 || r.CPU.FiveMin != 0 || r.Details.Protocols["load"] == nil || len(r.Memory) != 1 || r.Memory[0].Free != 3520 || len(r.Storage) != 1 || r.Storage[0].Free != 799 {
 		t.Fatalf("resources: %v %+v", err, r)
 	}
 	out, err := drv.Show(ctx, "show topology")

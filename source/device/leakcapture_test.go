@@ -347,6 +347,12 @@ func wrapLeak(plat string, drv Driver) Driver {
 			mChg
 			mSave
 		}{rd, mAPI{m}, mRaw{m}, mFW{m}, mPort{m}, mRoute{m}, mRes{m}, mVLAN{m}, mChg{m}, mSave{m}}
+	case "raw res ": // logdir, flowdir (Resources: FlowDirector's get_host_stats)
+		return struct {
+			recDrv
+			mRaw
+			mRes
+		}{rd, mRaw{m}, mRes{m}}
 	case "api raw res cap down ": // dnsdir, ntpdir, netdir
 		return struct {
 			recDrv

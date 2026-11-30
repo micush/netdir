@@ -14,7 +14,8 @@ import (
 // LogDirector (logdir) and FlowDirector (flowdir): the clustered syslog and flow collectors, reached through its own MCP endpoint like the other directors (director.go:
 // POST /mcp, JSON answers, "Authorization: Bearer KEY" with an MCP key made under Configure ▸ Monitoring ▸ MCP ▸ Keys there).
 // Its endpoint only reads, so this driver only reads: the facts come from list_nodes, and "show NAME" runs the log tools
-// (status, senders, search, tail, stats) and the cluster reads (nodes, topology).  There is no configuration, interface list or
+// (status, senders, search, tail, stats, shipping), the cluster reads (nodes, topology) and the nodes' host statistics (host,
+// LogDirector v62 and FlowDirector v65 and later, which Resources reads too).  There is no configuration, interface list or
 // neighbor table to give, and nothing to change.  The endpoint is on every gateway address at port 443 (the default here: use a
 // gateway address and it survives a node going down), and on the node's own GUI port (11154) from an address its mcp_acl allows.
 //
@@ -36,11 +37,14 @@ type collectorSpec struct {
 	limitTools    map[string]bool           // tools that get the default limit
 	required      map[string][]string       // tool -> the arguments a show command must give
 	defaults      map[string]map[string]any // tool -> arguments sent when the command gives none
+	hostStats     bool                      // it has get_host_stats (FlowDirector v65, LogDirector v62 and later): Resources reads it
+	hostSince     string                    // the first version with get_host_stats, for the error an older one gets
 }
 
 type logdirDev struct {
 	m    *director
 	spec *collectorSpec
+	node string // the option node: the cluster node Resources describes ("" = the node serving the endpoint)
 }
 
 func newCollector(d Device, c Credential, spec *collectorSpec) (Driver, error) {
@@ -52,8 +56,12 @@ func newCollector(d Device, c Credential, spec *collectorSpec) (Driver, error) {
 		return nil, err
 	}
 	m := drv.(*director)
-	m.node = "" // its tools ask the whole cluster and take no node
-	return &logdirDev{m: m, spec: spec}, nil
+	node := m.node // checked by newDirector; only Resources uses it, to pick one node out of the answer
+	m.node = ""    // its tools ask the whole cluster and take no node
+	if !spec.hostStats {
+		node = ""
+	}
+	return &logdirDev{m: m, spec: spec, node: node}, nil
 }
 
 func (l *logdirDev) Facts(ctx context.Context) (Facts, error) { return l.m.Facts(ctx) }
@@ -67,7 +75,9 @@ func (l *logdirDev) Close(context.Context)                           { l.m.api.c
 
 var logdirSpec = &collectorSpec{kind: "log", product: "LogDirector",
 	shows: map[string]string{"nodes": "list_nodes", "topology": "get_topology", "status": "logs_status", "senders": "logs_senders",
-		"search": "logs_search", "tail": "logs_tail", "stats": "logs_stats"},
+		"search": "logs_search", "tail": "logs_tail", "stats": "logs_stats", "shipping": "logs_shipping", "host": "get_host_stats"},
+	hostStats:  true,
+	hostSince:  "v62",
 	args:       logdirArgs,
 	words:      map[string]string{"logs_search": "q", "logs_tail": "q", "logs_stats": "q"},
 	limitTools: map[string]bool{"logs_search": true, "logs_tail": true},
@@ -75,9 +85,10 @@ var logdirSpec = &collectorSpec{kind: "log", product: "LogDirector",
 
 // the arguments each tool takes: s a plain value, g a host, program or address that may hold * wildcards, i a number
 var logdirArgs = map[string]map[string]string{
-	"logs_search": {"range": "r", "from": "r", "to": "r", "host": "g", "program": "g", "severity": "v", "source": "g", "limit": "i", "oldest_first": "b"},
-	"logs_tail":   {"host": "g", "program": "g", "severity": "v", "limit": "i", "after": "n"},
-	"logs_stats":  {"range": "r", "from": "r", "to": "r", "host": "g", "program": "g", "severity": "v", "source": "g", "step": "r", "top": "i"},
+	"logs_search":    {"range": "r", "from": "r", "to": "r", "host": "g", "program": "g", "severity": "v", "source": "g", "limit": "i", "oldest_first": "b"},
+	"logs_tail":      {"host": "g", "program": "g", "severity": "v", "limit": "i", "after": "n"},
+	"logs_stats":     {"range": "r", "from": "r", "to": "r", "host": "g", "program": "g", "severity": "v", "source": "g", "step": "r", "top": "i"},
+	"get_host_stats": {"range": "h"},
 }
 
 var (
@@ -99,7 +110,7 @@ func (l *logdirDev) showNames() []string {
 	return n
 }
 
-// Show takes "show NAME [WORDS] [key=value ...]".  NAME is nodes, topology, status, senders, search, tail or stats.  For search, tail
+// Show takes "show NAME [WORDS] [key=value ...]".  NAME is nodes, topology, status, senders, search, tail, stats, shipping or host.  For search, tail
 // and stats the words that are not one of the keys below (so user=root is a search word) are the search words (q): show search failed password and not root host=sw* severity=err
 // range=6h limit=100.  Keys: range (15m, 1h, 6h, 1d, 7d, 30d, all), from, to, host, program, severity, source, limit (at most 2000),
 // oldest_first; tail also after; stats also step and top.
@@ -179,6 +190,11 @@ func (l *logdirDev) Show(ctx context.Context, cmd string) (string, error) {
 				return "", fmt.Errorf("%s=%s: true or false", k, v)
 			}
 			args[k] = v
+		case "h": // get_host_stats: the window of the averages and peaks
+			if !flowHostRanges[v] {
+				return "", fmt.Errorf("%s=%s: 15m, 1h, 6h, 1d, 7d or 30d", k, v)
+			}
+			args[k] = v
 		case "r":
 			if !logdirRangeRE.MatchString(v) {
 				return "", fmt.Errorf("%s=%s: a range such as 15m, 1h, 1d or all, or a time", k, v)
@@ -236,16 +252,20 @@ func (l *logdirDev) RawChange(_ context.Context, _ Raw, dry bool) (RawResult, er
 	return RawResult{DryRun: dry}, errors.New("LogDirector's MCP endpoint only reads: its settings are changed in its own GUI")
 }
 
-// FlowDirector (flowdir): the clustered NetFlow, IPFIX and sFlow collector, the same way.  show top|timeseries take the report keys
+// FlowDirector (flowdir): the clustered NetFlow, IPFIX and sFlow collector, the same way, and from v65 its nodes' host statistics:
+// show host [range=15m|1h|6h|1d|7d|30d] and Resources (get_host_stats).  show top|timeseries take the report keys
 // (by, range, from, to, metric, limit, dedupe, step) and everything else is the filter expression, whose terms are name=value (exporter,
 // host, src, dst, port, proto, interface, as) with AND, OR, NOT and brackets: show top by=host range=1d host=10.1.*.* and not port=53; show status, exporters, nodes and topology take none.
 var flowReport = map[string]string{"by": "s", "range": "r", "from": "r", "to": "r", "metric": "s", "limit": "i", "dedupe": "s"}
 
 var flowdirSpec = &collectorSpec{kind: "flow", product: "FlowDirector",
 	shows: map[string]string{"nodes": "list_nodes", "topology": "get_topology", "status": "flow_status", "exporters": "flow_exporters",
-		"top": "flow_top", "timeseries": "flow_timeseries"},
+		"top": "flow_top", "timeseries": "flow_timeseries", "host": "get_host_stats"},
+	hostStats: true,
+	hostSince: "v65",
 	args: map[string]map[string]string{
-		"flow_top": flowReport,
+		"get_host_stats": {"range": "h"},
+		"flow_top":       flowReport,
 		"flow_timeseries": func() map[string]string {
 			m := map[string]string{"step": "r"}
 			for k, v := range flowReport {
@@ -262,4 +282,99 @@ var flowdirSpec = &collectorSpec{kind: "flow", product: "FlowDirector",
 func (l *logdirDev) MCPTools(ctx context.Context) ([]MCPTool, error) { return l.m.MCPTools(ctx) }
 func (l *logdirDev) MCPCall(ctx context.Context, tool string, args map[string]any, allowWrite bool) (any, error) {
 	return l.m.MCPCall(ctx, tool, args, allowWrite)
+}
+
+// ---- Resources: FlowDirector's get_host_stats (v65 and later) ----
+
+var flowHostRanges = map[string]bool{"15m": true, "1h": true, "6h": true, "1d": true, "7d": true, "30d": true}
+
+// Resources is one cluster node's machine, as FlowDirector measures it (Monitor ▸ Host there): the node the option node names, else
+// the node serving the endpoint.  Details.Protocols also has "node" (which one this is) and "nodes": every node of the cluster in
+// one line each (CPU, memory and the fullest filesystem now, the average and peak of CPU and memory over the last hour, or why it did
+// not answer), so one call covers the whole cluster.  LogDirector (v62 and later) answers the same way.
+func (l *logdirDev) Resources(ctx context.Context) (Resources, error) {
+	if !l.spec.hostStats {
+		return Resources{}, ErrUnsupported
+	}
+	v, err := l.m.callPlain(ctx, "get_host_stats", map[string]any{"range": "1h"})
+	if err != nil {
+		if strings.Contains(err.Error(), "unknown tool") {
+			return Resources{}, fmt.Errorf("%s has no get_host_stats: it needs %s or later (%w)", l.spec.product, l.spec.hostSince, ErrUnsupported)
+		}
+		return Resources{}, err
+	}
+	h, _ := v.(map[string]any)
+	nodes := rows(h["nodes"])
+	var pick map[string]any
+	if l.node != "" {
+		var names []string
+		for _, n := range nodes {
+			addr := str(n["addr"])
+			if strings.EqualFold(str(n["name"]), l.node) || addr == l.node || strings.HasPrefix(addr, l.node+":") {
+				pick = n
+			}
+			names = append(names, str(n["name"]))
+		}
+		if pick == nil {
+			return Resources{}, fmt.Errorf("option node %q is not a node of this cluster: %s", l.node, strings.Join(names, ", "))
+		}
+	} else {
+		for _, n := range nodes {
+			if boolv(n["this_node"]) {
+				pick = n
+			}
+		}
+	}
+	now, _ := h["now"].(map[string]any)
+	name := str(h["node"])
+	if pick != nil {
+		name = str(pick["name"])
+		now, _ = pick["now"].(map[string]any)
+		if now == nil {
+			why, label := firstOf(str(pick["error"]), "not reachable"), name
+			if a := str(pick["addr"]); a != "" {
+				label += " (" + a + ")" // two nodes can have the same host name
+			}
+			return Resources{}, fmt.Errorf("node %s: %s", label, why)
+		}
+	}
+	if now == nil {
+		return Resources{}, errors.New("get_host_stats: no current reading")
+	}
+	r := resourcesFromHostNow(now)
+	r.Details.Protocols["node"] = name
+	r.Details.Protocols["nodes"] = flowHostSummary(nodes)
+	return r, nil
+}
+
+// flowHostSummary is the cluster in one entry per node, small enough to read at a glance.
+func flowHostSummary(nodes []map[string]any) []map[string]any {
+	out := []map[string]any{}
+	for _, n := range nodes {
+		e := map[string]any{"name": n["name"], "role": n["role"], "this_node": boolv(n["this_node"]), "reachable": boolv(n["reachable"])}
+		if now, ok := n["now"].(map[string]any); ok {
+			e["cpu_percent"], e["cores"], e["load"] = now["cpu_pct"], now["cores"], now["load"]
+			e["mem_percent"], e["mem_used"], e["mem_total"] = now["mem_pct"], now["mem_used"], now["mem_total"]
+			if st := num(now["swap_total"]); st > 0 {
+				e["swap_percent"] = num(now["swap_used"]) * 100 / st
+			}
+			disk, mount := -1.0, ""
+			for _, f := range rows(now["fs"]) {
+				if p := flt(f["pct"]); p > disk {
+					disk, mount = p, str(f["mount"])
+				}
+			}
+			if mount != "" {
+				e["disk_percent"], e["disk_mount"] = disk, mount
+			}
+			e["io_percent"] = now["io_pct"]
+		}
+		for _, k := range []string{"cpu_avg_pct", "cpu_peak_pct", "mem_avg_pct", "mem_peak_pct", "error"} {
+			if v, ok := n[k]; ok {
+				e[strings.Replace(k, "_pct", "_percent", 1)] = v
+			}
+		}
+		out = append(out, e)
+	}
+	return out
 }
