@@ -1,5 +1,17 @@
 # Changelog
 
+## [v254] - 2026-11-30 — Re-release of v253
+
+### Changed
+- No code changes from v253. Only the version number is new.
+- A node marks a failed version and won't try it again until a newer one is staged, and the others in the cluster hold while it is marked. Staging v254 clears that mark, and the rolling update starts again.
+
+### Verified
+- The archive extracts and builds with the updater's own command (`CGO_ENABLED=1 GOTOOLCHAIN=local GOFLAGS=-mod=mod go build -trimpath -ldflags="-s -w"`) on Go 1.24, and the binary reports v254.
+
+### Not verified
+- Why v253 failed on lbuchmcp01. If the cause is on that host (no C compiler, PAM headers or Go 1.24, or a failed source pull), v254 will fail there the same way: `netdir --update-history` on that node shows the reason.
+
 ## [v253] - 2026-11-30 — LogDirector: `device_resources`, `show host` and `show shipping`
 
 ### Added
