@@ -34,13 +34,14 @@ type collectorSpec struct {
 	kind, product string
 	shows         map[string]string
 	args          map[string]map[string]string
-	words         map[string]string         // tool -> the argument the loose words of a show command are sent as (q, filter)
-	limitTools    map[string]bool           // tools that get the default limit
-	required      map[string][]string       // tool -> the arguments a show command must give
-	defaults      map[string]map[string]any // tool -> arguments sent when the command gives none
-	hostStats     bool                      // it has get_host_stats (FlowDirector v65, LogDirector v62 and later): Resources reads it
-	hostSince     string                    // the first version with get_host_stats, for the error an older one gets
-	writes        string                    // how the product's changes are made, for RawChange's refusal ("" : its GUI only)
+	words         map[string]string                                         // tool -> the argument the loose words of a show command are sent as (q, filter)
+	limitTools    map[string]bool                                           // tools that get the default limit
+	required      map[string][]string                                       // tool -> the arguments a show command must give
+	defaults      map[string]map[string]any                                 // tool -> arguments sent when the command gives none
+	hostStats     bool                                                      // it has get_host_stats (FlowDirector v65, LogDirector v62 and later): Resources reads it
+	hostSince     string                                                    // the first version with get_host_stats, for the error an older one gets
+	writes        string                                                    // how the product's changes are made, for RawChange's refusal ("" : its GUI only)
+	alerts        func(ctx context.Context, l *logdirDev) ([]string, error) // nil: not an AlertReporter (never purple)
 }
 
 type logdirDev struct {
@@ -63,7 +64,52 @@ func newCollector(d Device, c Credential, spec *collectorSpec) (Driver, error) {
 	if !spec.hostStats {
 		node = ""
 	}
-	return &logdirDev{m: m, spec: spec, node: node}, nil
+	l := &logdirDev{m: m, spec: spec, node: node}
+	if spec.alerts != nil {
+		return &collectorAlerts{l}, nil
+	}
+	return l, nil
+}
+
+// collectorAlerts is a collector that reports what it is itself worried about (InsightDirector: its devices with problems),
+// so that the device is purple on the Topology page as for Observium.
+type collectorAlerts struct{ *logdirDev }
+
+func (c *collectorAlerts) ActiveAlerts(ctx context.Context) ([]string, error) {
+	return c.spec.alerts(ctx, c.logdirDev)
+}
+
+// indirAlerts: one line for every device InsightDirector has a problem with (not answering, some reads failing, no node of
+// its site answering, or routing sessions down), as nms_devices status=problems lists them.
+func indirAlerts(ctx context.Context, l *logdirDev) ([]string, error) {
+	v, err := l.m.callPlain(ctx, "nms_devices", map[string]any{"status": "problems"})
+	if err != nil {
+		return nil, err
+	}
+	m, _ := v.(map[string]any)
+	rows, _ := m["devices"].([]any)
+	what := map[string]string{"bad": "not answering", "warn": "some reads fail", "orphan": "no node of its site answers"}
+	var out []string
+	for _, x := range rows {
+		r, _ := x.(map[string]any)
+		name, _ := r["name"].(string)
+		st, _ := r["status"].(string)
+		line := name + ": " + st
+		if w := what[st]; w != "" {
+			line = name + ": " + w
+		}
+		if d, _ := r["detail"].(string); d != "" {
+			line += " — " + d
+		}
+		if n, ok := r["peers_down"].(float64); ok && n > 0 {
+			line += fmt.Sprintf(" (%g routing session%s down)", n, map[bool]string{true: "", false: "s"}[n == 1])
+		}
+		if len(line) > 200 {
+			line = line[:197] + "..."
+		}
+		out = append(out, RedactText(line))
+	}
+	return out, nil
 }
 
 func (l *logdirDev) Facts(ctx context.Context) (Facts, error) { return l.m.Facts(ctx) }
@@ -283,6 +329,7 @@ var indirSpec = &collectorSpec{kind: "in", product: "InsightDirector",
 		"nms_inventory":  {},
 	},
 	words:    map[string]string{"nms_devices": "filter", "nms_device": "device", "nms_inventory": "filter"},
+	alerts:   indirAlerts,
 	required: map[string][]string{"nms_device": {"device"}, "nms_history": {"device", "kind"}},
 	writes: "InsightDirector's devices are changed with its own tools (nms_device_add, nms_device_change, nms_device_move, " +
 		"nms_device_remove, each with dry_run): call them with device_mcp_write, with an rw MCP key as the login's token",

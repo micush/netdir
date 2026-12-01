@@ -92,3 +92,39 @@ func TestIndirDefaultPort(t *testing.T) {
 		t.Errorf("no key: %v", err)
 	}
 }
+
+// InsightDirector's devices with problems are its alerts: the device is purple on the Topology page, as for Observium.
+func TestIndirAlerts(t *testing.T) {
+	tools := indirTools()
+	tools["nms_devices"] = J{"devices": []any{
+		J{"name": "fw1", "platform": "fortios", "status": "bad", "detail": "dial tcp: i/o timeout"},
+		J{"name": "core1", "platform": "eos", "status": "warn", "peers_down": 2.0},
+		J{"name": "sw9", "platform": "iosxe", "status": "orphan"}}, "count": 3}
+	d, st := dirStub(t, tools)
+	d.Platform = "indir"
+	drv := open(t, d, Credential{Token: "ROKEY"})
+	ar, ok := bareDriver(drv).(AlertReporter)
+	if !ok {
+		t.Fatal("the indir driver does not report alerts")
+	}
+	got, err := ar.ActiveAlerts(context.Background())
+	if err != nil || len(got) != 3 {
+		t.Fatalf("alerts: %v %q", err, got)
+	}
+	if got[0] != "fw1: not answering — dial tcp: i/o timeout" || got[1] != "core1: some reads fail (2 routing sessions down)" || got[2] != "sw9: no node of its site answers" {
+		t.Errorf("alerts: %q", got)
+	}
+	if c := st.calls[len(st.calls)-1]; !strings.Contains(c, `"status":"problems"`) {
+		t.Errorf("asked %s", c)
+	}
+	if alertDetail("indir", 3) != "InsightDirector: 3 alerts" {
+		t.Errorf("detail %q", alertDetail("indir", 3))
+	}
+	// the other collectors stay plain: they hold no alerts
+	for _, p := range []string{"logdir", "flowdir", "filedir"} {
+		d.Platform = p
+		if _, ok := bareDriver(open(t, d, Credential{Token: "K"})).(AlertReporter); ok {
+			t.Errorf("%s reports alerts", p)
+		}
+	}
+}
