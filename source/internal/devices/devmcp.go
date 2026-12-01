@@ -5,7 +5,7 @@ import (
 	"fmt"
 )
 
-// Everything a device's own MCP endpoint offers (dnsdir, ntpdir, netdir, logdir, flowdir, filedir), without a line of code here for each tool:
+// Everything a device's own MCP endpoint offers (dnsdir, ntpdir, netdir, logdir, flowdir, filedir, indir), without a line of code here for each tool:
 //
 //	POST /api/devices/mcp   {"target": "depot", "tool": "", "args": {}}                         the tool list of each device
 //	POST /api/devices/mcp   {"target": "depot", "tool": "files_list", "args": {"folder": "x"}}   one tool, as a read

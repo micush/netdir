@@ -9,7 +9,7 @@ var _ = []RawChanger{(*afc)(nil), (*aoscx)(nil), (*bigip)(nil), (*director)(nil)
 
 func TestEveryPlatformIsWritable(t *testing.T) {
 	covered := map[string]bool{"afc": true, "aoscx": true, "bigip": true, "dnsdir": true, "ntpdir": true, "netdir": true, "entra": true, "eos": true, "fortios": true,
-		"iosxe": true, "ipfabric": true, "aviatrix": true, "aviatrixcopilot": true, "centreon": true, "junos": true, "nsone": true, "rcode0": true, "vcenter": true, "meraki": true, "nios": true, "nxos": true, "observium": true, "panos": true, "panorama": true, "proxmox": true, "pbs": true, "pdm": true, "technitium": true, "ios": true, "sdwan": true, "nsxt": true, "aci": true, "unimus": true, "device42": true, "smax": true, "confluence": true, "ad": true, "tools": true, "linux": true, "windows": true, "mediaencoder": true, "logdir": true, "filedir": true, "flowdir": true,
+		"iosxe": true, "ipfabric": true, "aviatrix": true, "aviatrixcopilot": true, "centreon": true, "junos": true, "nsone": true, "rcode0": true, "vcenter": true, "meraki": true, "nios": true, "nxos": true, "observium": true, "panos": true, "panorama": true, "proxmox": true, "pbs": true, "pdm": true, "technitium": true, "ios": true, "sdwan": true, "nsxt": true, "aci": true, "unimus": true, "device42": true, "smax": true, "confluence": true, "ad": true, "tools": true, "linux": true, "windows": true, "mediaencoder": true, "logdir": true, "filedir": true, "flowdir": true, "indir": true,
 		"sonarr": true, "radarr": true, "lidarr": true, "prowlarr": true, "bazarr": true, "qbittorrent": true, "tautulli": true, "seerr": true, "plex": true, "jellyfin": true}
 	for _, p := range Platforms() {
 		if !covered[p] {

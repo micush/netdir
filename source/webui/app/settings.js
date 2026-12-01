@@ -613,7 +613,7 @@ let devExtra = {};
 // Build inputs for one object; returns {el, get()} where get() reads values back with types.
 // With asCards, every {section} spec starts a card of its own (title in the header, optional note above the fields).
 // the gateway keys everybody knows, and the shortest key not called short (keep in step with gkey.go)
-const WELL_KNOWN_KEYS = ["", "dnsdir", "ntpdir", "netdir", "logdir", "flowdir", "dgw", "ddgw", "change-me", "changeme", "secret", "password", "key", "test", "default"];
+const WELL_KNOWN_KEYS = ["", "dnsdir", "ntpdir", "netdir", "logdir", "flowdir", "indir", "dgw", "ddgw", "change-me", "changeme", "secret", "password", "key", "test", "default"];
 const isWeakKey = (k) => k.length < 12 || WELL_KNOWN_KEYS.includes(k.trim().toLowerCase());
 const mcpURL = () => (mcpBaseURL || location.origin) + "/mcp";
 const MCP_NAME_RE = /^[A-Za-z0-9._-]{1,40}$/;

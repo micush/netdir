@@ -55,7 +55,7 @@ func (m *Mgmt) deviceMCPHere(raw json.RawMessage, actor string) (any, error) {
 	res := device.Fanout(context.Background(), picked, creds, devices.DeviceParallel, devices.DeviceConfigTO, func(ctx context.Context, d device.Driver) (any, error) {
 		mp, ok := d.(device.MCPPassthrough)
 		if !ok {
-			return nil, errors.New("this device has no MCP endpoint of its own (only dnsdir, ntpdir, netdir, logdir, flowdir and filedir do)")
+			return nil, errors.New("this device has no MCP endpoint of its own (only dnsdir, ntpdir, netdir, logdir, flowdir, filedir and indir do)")
 		}
 		tools, err := mp.MCPTools(ctx)
 		if err != nil {

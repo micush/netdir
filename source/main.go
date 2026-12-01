@@ -73,7 +73,7 @@ the web GUI):
                    --device-raw "METHOD PATH" [--device-body TEXT|@FILE] --target DEVICES [--device-save] [--dry-run] [--yes]
                    --device-lines FILE --target DEVICES [--device-save] [--dry-run] [--yes]
                    --device-mcp list|TOOL [--device-body JSON|@FILE] --target DEVICES [--device-write] [--dry-run] [--yes]
-                                        (any tool of a dnsdir, ntpdir, netdir, logdir, flowdir or filedir device's own MCP endpoint: "list" gives the
+                                        (any tool of a dnsdir, ntpdir, netdir, logdir, flowdir, filedir or indir device's own MCP endpoint: "list" gives the
                                         tools; a tool that changes things needs --device-write and is planned, shown and asked about first.)
                                         (any configuration change in the platform's own terms: a REST request, a PAN-OS
                                          action with an XPath, or lines of CLI configuration for Arista EOS and NX-OS;
@@ -212,7 +212,7 @@ Shared settings ("settings" block, the same on every node of a cluster):
   mcp_log            true writes every /mcp request and reply to /var/lib/netdir/mcp-content.log (the --state-dir) (default false)
   mcp_log_mb         the most disk that log may use, 1 to 1000 (default 50)
   mcp_log_entry_kb   the most of one request or reply it writes, 1 to 8192 (default 256)
-  devices            the managed switches and firewalls: {"name", "platform" (iosxe|ios|nxos|eos|aoscx|fortios|panos|panorama|nios|technitium|bigip|dnsdir|ntpdir|netdir|logdir|filedir|flowdir|mediaencoder|sonarr|radarr|lidarr|prowlarr|bazarr|qbittorrent|tautulli|seerr|plex|jellyfin|meraki|entra|afc|proxmox|pbs|pdm|observium|ipfabric|aviatrix|aviatrixcopilot|centreon|junos|linux|windows|nsone|rcode0|vcenter|sdwan|nsxt|aci|unimus|ad|device42|smax|confluence), "address", "port",
+  devices            the managed switches and firewalls: {"name", "platform" (iosxe|ios|nxos|eos|aoscx|fortios|panos|panorama|nios|technitium|bigip|dnsdir|ntpdir|netdir|logdir|filedir|flowdir|indir|mediaencoder|sonarr|radarr|lidarr|prowlarr|bazarr|qbittorrent|tautulli|seerr|plex|jellyfin|meraki|entra|afc|proxmox|pbs|pdm|observium|ipfabric|aviatrix|aviatrixcopilot|centreon|junos|linux|windows|nsone|rcode0|vcenter|sdwan|nsxt|aci|unimus|ad|device42|smax|confluence), "address", "port",
                      "credential", "tags", "insecure", "ca_pem", "options", "disabled"}
   device_credentials the logins they use: {"name", "username", "password"} or {"name", "token"}; never shown to a
                      read-only account or to any MCP caller

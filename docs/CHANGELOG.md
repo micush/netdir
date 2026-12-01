@@ -1,5 +1,40 @@
 # Changelog
 
+## [v257] - 2026-12-01 — InsightDirector (indir) devices
+
+### Added
+- **Platform `indir`: InsightDirector, the network management cluster.** Add one under Devices with an InsightDirector MCP key as the token, made under Configure ▸ Monitoring ▸ MCP ▸ Keys. The default is port 443 on a gateway address, so it keeps answering when a node is down.
+  - **Facts** come from its node list: vendor InsightDirector, its version, and the number of nodes.
+  - **Show** commands:
+    - `show devices [WORDS] [status=problems]`
+    - `show device NAME [parts=…] [interface=…] [max_routes=N]`
+    - `show history device=NAME kind=if|health|sensors|probe [key=…] [range=…] [points=N]`
+    - `show events [device=NAME] [range=…] [problems_only=true] [max=N]`
+    - `show inventory [WORDS]`
+    - `show nodes`, `show topology` and `show host [range=…]`
+  - **Resources** (device_resources) gives each node's CPU, memory and disks.
+  - **Writes:** with an `rw` key, its own tools add, change, move and remove the devices it monitors: nms_device_add, nms_device_change, nms_device_move and nms_device_remove, each with dry_run. Call them through **device_mcp_write**. device_mcp and device_mcp_write also pass through any other tool it offers.
+  - There is no raw change: a raw change is refused with a message that points to device_mcp_write. There is no configuration, interface list or neighbor table either.
+- The platform is listed in the README, the help page, the CLI help, the MCP tool descriptions and the platform labels. "indir" is added to the weak-key word lists (Go and JS).
+
+### Changed
+- The collector table gains a "B" argument type, sent as a real JSON boolean (indir's problems_only). A collector can also carry its own message for a refused raw change.
+
+### Verified
+- `TestIndirDriver` (against a stub endpoint):
+  - Facts.
+  - Every show command, with the arguments it sends.
+  - No secret appears in output.
+  - Bad commands are refused without reaching the endpoint.
+  - A raw change is refused.
+  - A write tool is refused without allowWrite and runs with it.
+- `TestIndirDefaultPort`: the default port is 443, and the driver will not open without a key.
+- `TestEveryPlatformIsWritable` now includes indir.
+- `gofmt`, `go vet ./...`, `go test -race ./...`, `node --check` of every script and `tools/leaktest.sh` (the indir test now unwraps the recording driver like the others).
+
+### Not verified
+- Against a running InsightDirector cluster: only the stub endpoint was used.
+
 ## [v256] - 2026-11-30 — The other nodes no longer show as down right after an update
 
 ### Changed

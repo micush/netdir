@@ -25,6 +25,7 @@ import (
 func init() {
 	Register("logdir", func(d Device, c Credential) (Driver, error) { return newCollector(d, c, logdirSpec) })
 	Register("flowdir", func(d Device, c Credential) (Driver, error) { return newCollector(d, c, flowdirSpec) })
+	Register("indir", func(d Device, c Credential) (Driver, error) { return newCollector(d, c, indirSpec) })
 }
 
 // collectorSpec says what one read-only collector product offers: its name, the "show NAME" words and the tool each runs, the
@@ -39,6 +40,7 @@ type collectorSpec struct {
 	defaults      map[string]map[string]any // tool -> arguments sent when the command gives none
 	hostStats     bool                      // it has get_host_stats (FlowDirector v65, LogDirector v62 and later): Resources reads it
 	hostSince     string                    // the first version with get_host_stats, for the error an older one gets
+	writes        string                    // how the product's changes are made, for RawChange's refusal ("" : its GUI only)
 }
 
 type logdirDev struct {
@@ -185,6 +187,11 @@ func (l *logdirDev) Show(ctx context.Context, cmd string) (string, error) {
 				return "", fmt.Errorf("severity=%s: emerg, alert, crit, err, warning, notice, info or debug", v)
 			}
 			args[k] = strings.ToLower(v)
+		case "B": // a boolean argument, sent as one
+			if v != "true" && v != "false" {
+				return "", fmt.Errorf("%s=%s: true or false", k, v)
+			}
+			args[k] = v == "true"
 		case "b":
 			if v != "true" && v != "false" {
 				return "", fmt.Errorf("%s=%s: true or false", k, v)
@@ -249,7 +256,36 @@ func (l *logdirDev) Show(ctx context.Context, cmd string) (string, error) {
 
 // RawChange: nothing, as for classic IOS: the collector's MCP endpoint only reads, whatever the key's access.
 func (l *logdirDev) RawChange(_ context.Context, _ Raw, dry bool) (RawResult, error) {
-	return RawResult{DryRun: dry}, errors.New("LogDirector's MCP endpoint only reads: its settings are changed in its own GUI")
+	if l.spec.writes != "" {
+		return RawResult{DryRun: dry}, errors.New(l.spec.writes)
+	}
+	return RawResult{DryRun: dry}, errors.New(l.spec.product + "'s MCP endpoint only reads: its settings are changed in its own GUI")
+}
+
+// InsightDirector (indir): the clustered network management system, whose MCP endpoint is shaped like the collectors' (an MCP
+// key, port 443 of a gateway address, tools that ask the whole cluster and take no node).  show devices [WORDS] [status=…] lists
+// the devices it polls; show device NAME [parts=interfaces,health,…] [interface=…] [max_routes=N] is one device's last poll;
+// show history device=… kind=if|health|sensors|probe [key=…] [range=…] [points=N] its figures over time; show events [device=…]
+// [range=…] [problems_only=true] [max=N] what changed; show inventory [WORDS] the inventory as configured; show nodes, topology and
+// host [range=…] the cluster.  Its changes (nms_device_add, nms_device_change, nms_device_move, nms_device_remove, each with
+// dry_run) are its own MCP tools, called with device_mcp_write by a caller allowed to change things, and only with an rw key.
+var indirSpec = &collectorSpec{kind: "in", product: "InsightDirector",
+	shows: map[string]string{"nodes": "list_nodes", "topology": "get_topology", "host": "get_host_stats", "devices": "nms_devices",
+		"device": "nms_device", "history": "nms_history", "events": "nms_events", "inventory": "nms_inventory"},
+	hostStats: true,
+	hostSince: "v37",
+	args: map[string]map[string]string{
+		"get_host_stats": {"range": "h"},
+		"nms_devices":    {"status": "s"},
+		"nms_device":     {"device": "s", "parts": "l", "interface": "s", "max_routes": "i"},
+		"nms_history":    {"device": "s", "kind": "s", "key": "s", "range": "r", "points": "i"},
+		"nms_events":     {"device": "s", "range": "r", "problems_only": "B", "max": "i"},
+		"nms_inventory":  {},
+	},
+	words:    map[string]string{"nms_devices": "filter", "nms_device": "device", "nms_inventory": "filter"},
+	required: map[string][]string{"nms_device": {"device"}, "nms_history": {"device", "kind"}},
+	writes: "InsightDirector's devices are changed with its own tools (nms_device_add, nms_device_change, nms_device_move, " +
+		"nms_device_remove, each with dry_run): call them with device_mcp_write, with an rw MCP key as the login's token",
 }
 
 // FlowDirector (flowdir): the clustered NetFlow, IPFIX and sFlow collector, the same way, and from v65 its nodes' host statistics:
