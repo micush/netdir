@@ -1,5 +1,13 @@
 # Changelog
 
+## [v259] - 2026-12-02 — The dashboard look on every page
+
+The web UI now looks like the indir dashboard: rounded cards with the gradient line on top, stat tiles with the corner disc, and a hero ring and tiles on Alerts, Capture, Cluster, Gateways, Log, Nodes, Node, Scheduler, Updates, Users, History and the Anycast pages, with the shared page kit (`app/kit.js`) and the Dashboard styles. The Devices page keeps its layout; its tiles and table take the look from the styles. No daemon behaviour changed.
+
+Verified: every `app/*.js` passes `node --check`; Alerts and Devices rendered in headless Chrome against stub data; go vet and go test pass; builds for amd64, arm64, arm, 386 and riscv64.
+
+Not verified: the other ported pages were not screenshotted; Settings was not rendered (the harness failed on it); a live node; the ring behaviour in a real browser. Not changed: Settings, Host and MCP usage pages (their cards do get the new look). Not ported (indir-only): topology Recheck and the combined filter/search box.
+
 ## [v258] - 2026-12-01 — The cluster no longer splits when the primary's host is renamed; InsightDirector devices turn purple
 
 ### Added
