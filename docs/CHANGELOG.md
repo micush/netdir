@@ -1,5 +1,10 @@
 # Changelog
 
+## [v260] - 2026-12-04 — upgrades no longer need a reboot when the Go toolchain gets killed
+
+- A node could fail an update with "go build failed: signal: terminated" a few seconds into the build (seen with the snap-packaged Go) and keep failing until rebooted. The updater now retries the build up to 3 times when the toolchain dies from a signal; real compile errors and the timeout still fail at once.
+- The build runs in its own process group, and a non-snap Go is preferred over /snap/bin/go. The failure message names the Go binary used.
+
 ## [v259] - 2026-12-02 — The dashboard look on every page
 
 The web UI now looks like the indir dashboard: rounded cards with the gradient line on top, stat tiles with the corner disc, and a hero ring and tiles on Alerts, Capture, Cluster, Gateways, Log, Nodes, Node, Scheduler, Updates, Users, History and the Anycast pages, with the shared page kit (`app/kit.js`) and the Dashboard styles. The Devices page keeps its layout; its tiles and table take the look from the styles. No daemon behaviour changed.
