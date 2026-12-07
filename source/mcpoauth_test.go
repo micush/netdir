@@ -289,8 +289,7 @@ func TestMCPOAuthRefusals(t *testing.T) {
 		{with("resource", "https://other.example/mcp"), "invalid_target"},
 	} {
 		r := o.do("GET", c.path, "")
-		loc, _ := url.Parse(r.hdr.Get("Location"))
-		if r.code != 302 || loc.Query().Get("error") != c.errCode || loc.Host != "localhost:53682" {
+		if r.code != 400 || r.hdr.Get("Location") != "" || !strings.Contains(string(r.raw), c.errCode) { // never sent on before a sign-in
 			t.Fatalf("%s: %d %v", c.errCode, r.code, r.hdr)
 		}
 	}

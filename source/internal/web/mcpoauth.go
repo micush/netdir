@@ -203,7 +203,7 @@ func (w *WebServer) handleOAuthRegister(rw http.ResponseWriter, r *http.Request)
 		return
 	}
 	for _, u := range in.RedirectURIs {
-		if !core.OauthRedirectOK(u) {
+		if !core.IsValidRedirect(u) {
 			core.OauthErr(rw, http.StatusBadRequest, "invalid_redirect_uri", "a redirect_uri must be https, http on this machine (localhost, 127.0.0.1, [::1]) or a private-use scheme with a dot in it")
 			return
 		}
@@ -246,8 +246,10 @@ func (w *WebServer) handleOAuthAuthorize(rw http.ResponseWriter, r *http.Request
 		core.OauthFailPage(rw, http.StatusBadRequest, "The state value is too long.")
 		return
 	}
+	// Nobody has signed in yet and anyone can register a client, so a bad request is answered here: sending it on to the
+	// client's address would let a link to this server forward a browser anywhere (RFC 9700, 4.11).
 	fail := func(code, desc string) {
-		core.OauthRedirect(rw, r, redirect, url.Values{"error": {code}, "error_description": {desc}, "state": {state}}, http.StatusFound)
+		core.OauthFailPage(rw, http.StatusBadRequest, code+": "+desc)
 	}
 	if q.Get("response_type") != "code" {
 		fail("unsupported_response_type", "only response_type=code is supported")

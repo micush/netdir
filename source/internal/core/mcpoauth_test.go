@@ -13,7 +13,7 @@ func TestMCPOAuthHelpers(t *testing.T) {
 		"https://a/b#f": false, "https://u:p@a/b": false, "": false, "/relative": false, "https://a/b c": false,
 		"https://" + strings.Repeat("a", 400) + "/cb": false,
 	} {
-		if OauthRedirectOK(s) != want {
+		if IsValidRedirect(s) != want {
 			t.Errorf("oauthRedirectOK(%q) = %v", s, !want)
 		}
 	}

@@ -1,5 +1,18 @@
 # Changelog
 
+## [v261] - 2026-12-07 — CodeQL alerts: open redirect and key-file path
+
+### Changed
+- `/oauth/authorize` no longer redirects to the client's address when the request is bad (wrong `response_type`, PKCE or `resource`): it shows an error page with the error code. Anyone can register a client, so the redirect let a link to netdir forward a browser to any site before a sign-in. A client now gets no error callback for these.
+- The redirect address is checked again where the redirect is made (`IsValidRedirect`, the former `OauthRedirectOK`).
+- A TSIG key-file path with `..` anywhere in it (or a NUL) is refused, when the setting is saved and when the key is read.
+
+### Verified
+- `gofmt -l .`, `go build`, `go vet ./...`, `go test -race -count=1 ./...`, `CGO_ENABLED=0` vet and test, cross-compiles for linux amd64, arm64, arm, 386 and riscv64 (cgo off, so the PAM stub). The OAuth sign-in test now expects the error page for bad requests; new test for the key-file path.
+
+### Not verified
+- CodeQL was not run here: whether GitHub closes alerts #9 and #11 on the next scan is not confirmed. No sign-in from a real MCP client or provider.
+
 ## [v260] - 2026-12-04 — upgrades no longer need a reboot when the Go toolchain gets killed
 
 - A node could fail an update with "go build failed: signal: terminated" a few seconds into the build (seen with the snap-packaged Go) and keep failing until rebooted. The updater now retries the build up to 3 times when the toolchain dies from a signal; real compile errors and the timeout still fail at once.

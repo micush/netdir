@@ -123,9 +123,9 @@ func OauthFailPage(rw http.ResponseWriter, code int, msg string) {
 
 var loopbackHosts = map[string]bool{"localhost": true, "127.0.0.1": true, "::1": true}
 
-// oauthRedirectOK says whether an address may be a client's redirect: https, http on this machine, or a private-use scheme
+// IsValidRedirect says whether an address may be a client's redirect: https, http on this machine, or a private-use scheme
 // named by a reverse domain name (RFC 8252).
-func OauthRedirectOK(s string) bool {
+func IsValidRedirect(s string) bool {
 	if s == "" || len(s) > oauthMaxURILen || strings.ContainsAny(s, " \t\r\n\\") {
 		return false
 	}
@@ -146,7 +146,7 @@ func OauthRedirectOK(s string) bool {
 
 // oauthRedirectMatches: the address is one registered, or a loopback address that differs from one only in its port.
 func OauthRedirectMatches(reg []string, got string) bool {
-	if !OauthRedirectOK(got) {
+	if !IsValidRedirect(got) {
 		return false
 	}
 	gu, _ := url.Parse(got)
@@ -186,6 +186,10 @@ func OauthCleanName(s string) string {
 // ---- the browser's part ----
 
 func OauthRedirect(rw http.ResponseWriter, r *http.Request, target string, vals url.Values, status int) {
+	if !IsValidRedirect(target) { // checked again here, whatever the caller did
+		OauthFailPage(rw, http.StatusBadRequest, "The client's address is not usable.")
+		return
+	}
 	u, err := url.Parse(target)
 	if err != nil {
 		OauthFailPage(rw, http.StatusBadRequest, "The client's address is not usable.")
