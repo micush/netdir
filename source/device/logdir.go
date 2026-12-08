@@ -163,13 +163,22 @@ func (l *logdirDev) showNames() []string {
 // range=6h limit=100.  Keys: range (15m, 1h, 6h, 1d, 7d, 30d, all), from, to, host, program, severity, source, limit (at most 2000),
 // oldest_first; tail also after; stats also step and top.
 func (l *logdirDev) Show(ctx context.Context, cmd string) (string, error) {
+	tool, args, err := l.parseShow(cmd)
+	if err != nil {
+		return "", err
+	}
+	return l.runShow(ctx, tool, args)
+}
+
+// parseShow checks a show command and gives the tool it runs and the arguments.
+func (l *logdirDev) parseShow(cmd string) (string, map[string]any, error) {
 	f := strings.Fields(cmd)
 	if len(f) < 2 || !strings.EqualFold(f[0], "show") || strings.Contains(cmd, "|") {
-		return "", errors.New(`show NAME [words] [key=value …], e.g. show search failed password host=sw* range=1h; names: ` + strings.Join(l.showNames(), ", "))
+		return "", nil, errors.New(`show NAME [words] [key=value …], e.g. show search failed password host=sw* range=1h; names: ` + strings.Join(l.showNames(), ", "))
 	}
 	tool, ok := l.spec.shows[strings.ToLower(f[1])]
 	if !ok {
-		return "", fmt.Errorf("show %s: not a read this collector has; names: %s", f[1], strings.Join(l.showNames(), ", "))
+		return "", nil, fmt.Errorf("show %s: not a read this collector has; names: %s", f[1], strings.Join(l.showNames(), ", "))
 	}
 	args := map[string]any{}
 	allowed := l.spec.args[tool]
@@ -179,7 +188,7 @@ func (l *logdirDev) Show(ctx context.Context, cmd string) (string, error) {
 		typ, known := allowed[k]
 		if !isKV || !known {
 			if allowed == nil {
-				return "", fmt.Errorf("show %s takes no arguments", f[1])
+				return "", nil, fmt.Errorf("show %s takes no arguments", f[1])
 			}
 			words = append(words, w)
 			continue
@@ -187,80 +196,80 @@ func (l *logdirDev) Show(ctx context.Context, cmd string) (string, error) {
 		switch typ {
 		case "f": // a synced folder's name, or / for the root folder
 			if !filedirFolderRE.MatchString(v) {
-				return "", fmt.Errorf("%s=%s: a folder name from show status (letters, digits, . _ -), or / for the root folder", k, v)
+				return "", nil, fmt.Errorf("%s=%s: a folder name from show status (letters, digits, . _ -), or / for the root folder", k, v)
 			}
 			args[k] = v
 		case "p": // a path inside a synced folder
 			if err := checkFilePath(v); err != nil {
-				return "", fmt.Errorf("%s=%s: %w", k, v, err)
+				return "", nil, fmt.Errorf("%s=%s: %w", k, v, err)
 			}
 			args[k] = v
 		case "e":
 			if v != "auto" && v != "text" && v != "base64" {
-				return "", fmt.Errorf("%s=%s: auto, text or base64", k, v)
+				return "", nil, fmt.Errorf("%s=%s: auto, text or base64", k, v)
 			}
 			args[k] = v
 		case "o", "L": // a byte offset (from 0), a byte count
 			n, err := strconv.ParseInt(v, 10, 64)
 			if err != nil || n < 0 || (typ == "L" && (n < 1 || n > filedirMaxRead)) || n > 1<<40 {
-				return "", fmt.Errorf("%s=%s: a number of bytes (a length from 1 to %d)", k, v, filedirMaxRead)
+				return "", nil, fmt.Errorf("%s=%s: a number of bytes (a length from 1 to %d)", k, v, filedirMaxRead)
 			}
 			args[k] = n
 		case "i":
 			n, err := strconv.Atoi(v)
 			if err != nil || n < 1 || n > logdirMaxLimit {
-				return "", fmt.Errorf("%s=%s: a number from 1 to %d", k, v, logdirMaxLimit)
+				return "", nil, fmt.Errorf("%s=%s: a number from 1 to %d", k, v, logdirMaxLimit)
 			}
 			args[k] = n
 		case "w": // the time of a deletion in the trash, as the listing gives it
 			if !trashWhenRE.MatchString(v) {
-				return "", fmt.Errorf("%s=%s: a deletion's time as show trash lists it", k, v)
+				return "", nil, fmt.Errorf("%s=%s: a deletion's time as show trash lists it", k, v)
 			}
 			args[k] = v
 		case "m": // minutes a link lasts
 			n, err := strconv.Atoi(v)
 			if err != nil || n < 1 || n > 1440 {
-				return "", fmt.Errorf("%s=%s: minutes, 1 to 1440", k, v)
+				return "", nil, fmt.Errorf("%s=%s: minutes, 1 to 1440", k, v)
 			}
 			args[k] = n
 		case "n":
 			if _, err := strconv.ParseInt(v, 10, 64); err != nil {
-				return "", fmt.Errorf("%s=%s: a time in milliseconds since 1970", k, v)
+				return "", nil, fmt.Errorf("%s=%s: a time in milliseconds since 1970", k, v)
 			}
 			args[k] = v
 		case "v":
 			if !logdirSevs[strings.ToLower(v)] {
-				return "", fmt.Errorf("severity=%s: emerg, alert, crit, err, warning, notice, info or debug", v)
+				return "", nil, fmt.Errorf("severity=%s: emerg, alert, crit, err, warning, notice, info or debug", v)
 			}
 			args[k] = strings.ToLower(v)
 		case "B": // a boolean argument, sent as one
 			if v != "true" && v != "false" {
-				return "", fmt.Errorf("%s=%s: true or false", k, v)
+				return "", nil, fmt.Errorf("%s=%s: true or false", k, v)
 			}
 			args[k] = v == "true"
 		case "b":
 			if v != "true" && v != "false" {
-				return "", fmt.Errorf("%s=%s: true or false", k, v)
+				return "", nil, fmt.Errorf("%s=%s: true or false", k, v)
 			}
 			args[k] = v
 		case "h": // get_host_stats: the window of the averages and peaks
 			if !flowHostRanges[v] {
-				return "", fmt.Errorf("%s=%s: 15m, 1h, 6h, 1d, 7d or 30d", k, v)
+				return "", nil, fmt.Errorf("%s=%s: 15m, 1h, 6h, 1d, 7d or 30d", k, v)
 			}
 			args[k] = v
 		case "r":
 			if !logdirRangeRE.MatchString(v) {
-				return "", fmt.Errorf("%s=%s: a range such as 15m, 1h, 1d or all, or a time", k, v)
+				return "", nil, fmt.Errorf("%s=%s: a range such as 15m, 1h, 1d or all, or a time", k, v)
 			}
 			args[k] = v
 		case "l":
 			if !collectorListRE.MatchString(v) {
-				return "", fmt.Errorf("%s=%s: names, addresses or networks, comma separated", k, v)
+				return "", nil, fmt.Errorf("%s=%s: names, addresses or networks, comma separated", k, v)
 			}
 			args[k] = v
 		default:
 			if !logdirGlobRE.MatchString(v) {
-				return "", fmt.Errorf("%s=%s: a name or address, with * wildcards if you like", k, v)
+				return "", nil, fmt.Errorf("%s=%s: a name or address, with * wildcards if you like", k, v)
 			}
 			args[k] = v
 		}
@@ -268,20 +277,20 @@ func (l *logdirDev) Show(ctx context.Context, cmd string) (string, error) {
 	if len(words) > 0 {
 		key := l.spec.words[tool]
 		if key == "" {
-			return "", fmt.Errorf("show %s takes key=value arguments only", f[1])
+			return "", nil, fmt.Errorf("show %s takes key=value arguments only", f[1])
 		}
 		q := strings.Join(words, " ")
 		if len(q) > 300 {
-			return "", errors.New("the search words are longer than 300 characters")
+			return "", nil, errors.New("the search words are longer than 300 characters")
 		}
 		if strings.ContainsAny(q, ";|&<>$`\\") || strings.ContainsAny(q, "\x00\r\n\t") {
-			return "", errors.New("the search words: no ; | & < > $ ` or \\")
+			return "", nil, errors.New("the search words: no ; | & < > $ ` or \\")
 		}
 		args[key] = q
 	}
 	for _, k := range l.spec.required[tool] {
 		if _, has := args[k]; !has {
-			return "", fmt.Errorf("show %s needs %s=…", f[1], k)
+			return "", nil, fmt.Errorf("show %s needs %s=…", f[1], k)
 		}
 	}
 	for k, v := range l.spec.defaults[tool] {
@@ -292,6 +301,10 @@ func (l *logdirDev) Show(ctx context.Context, cmd string) (string, error) {
 	if _, has := args["limit"]; !has && l.spec.limitTools[tool] {
 		args["limit"] = 200 // the answer lands in a caller's context: ask for what the collector's own default is, not more
 	}
+	return tool, args, nil
+}
+
+func (l *logdirDev) runShow(ctx context.Context, tool string, args map[string]any) (string, error) {
 	v, err := l.m.callPlain(ctx, tool, args)
 	if err != nil {
 		return "", err

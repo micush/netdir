@@ -15,7 +15,7 @@ import (
 // program for each new tool: the driver asks the device for its tool list (tools/list) and calls a tool by its name.  The device's own
 // description of the tool decides what is checked: its input schema (required arguments, types, enums, no argument it does not know) and
 // its annotations (readOnlyHint false means the call changes something, which a caller must ask for as a change).  What the tool
-// answers passes Redact as every answer does.  This is the whole of the connection to dnsdir, ntpdir, netdir, logdir, flowdir, filedir and indir;
+// answers passes Redact as every answer does.  This is the whole of the connection to dnsdir, ntpdir, netdir, logdir, flowdir, filedir, indir and cfgdir;
 // the "show NAME" words and the change methods of their drivers are shortcuts on top of it.
 
 // MCPTool is one tool of a device's MCP endpoint.
