@@ -353,6 +353,13 @@ func wrapLeak(plat string, drv Driver) Driver {
 			mRaw
 			mRes
 		}{rd, mRaw{m}, mRes{m}}
+	case "raw res alert ": // indir, cfgdir
+		return struct {
+			recDrv
+			mRaw
+			mRes
+			mAlert
+		}{rd, mRaw{m}, mRes{m}, mAlert{m}}
 	case "api raw res cap down ": // dnsdir, ntpdir, netdir
 		return struct {
 			recDrv
