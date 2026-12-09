@@ -67,6 +67,8 @@ type confluence struct {
 	mu    sync.Mutex
 	pref  map[string]string // for each kind of read, the API (v1 or v2) that answered last
 	space map[string]string // v2 space ID -> key
+	keys  []string          // option space: the keys of the spaces the device is limited to (none: the whole site)
+	ids   []string          // the v2 IDs of those
 }
 
 // cfV2 is the root of the API v2 (Cloud only).
@@ -117,6 +119,10 @@ func newConfluence(d Device, c Credential) (Driver, error) {
 		}
 		root = ctx + root
 	}
+	keys, err := cfScopeKeys(d.Options["space"])
+	if err != nil {
+		return nil, fmt.Errorf("device %s: %w", d.Name, err)
+	}
 	var auth string
 	switch {
 	case c.Token != "" && !cloud:
@@ -134,7 +140,7 @@ func newConfluence(d Device, c Credential) (Driver, error) {
 	}
 	api.hdr.Set("Authorization", auth)
 	api.hdr.Set("User-Agent", "netdir")
-	return &confluence{d: d, api: api, cloud: cloud, root: root, pref: map[string]string{}, space: map[string]string{}}, nil
+	return &confluence{d: d, api: api, cloud: cloud, root: root, pref: map[string]string{}, space: map[string]string{}, keys: keys}, nil
 }
 
 func (c *confluence) flavor() string {
@@ -380,7 +386,11 @@ func (c *confluence) Show(ctx context.Context, cmd string) (string, error) {
 	}
 	switch strings.ToLower(f[1]) {
 	case "platform":
-		return obsText(map[string]any{"flavor": c.flavor(), "api": c.root, "api_v2": map[bool]string{true: cfV2, false: ""}[c.cloud], "tip": cfUsage}), nil
+		pl := map[string]any{"flavor": c.flavor(), "api": c.root, "api_v2": map[bool]string{true: cfV2, false: ""}[c.cloud], "tip": cfUsage}
+		if c.scoped() {
+			pl["limited_to_spaces"] = c.keys
+		}
+		return obsText(pl), nil
 	case "page":
 		if len(f) != 3 || !cfIDRE.MatchString(f[2]) {
 			return "", errors.New("show page ID: the number of the page (show pages lists them)")
@@ -426,6 +436,9 @@ func (c *confluence) Show(ctx context.Context, cmd string) (string, error) {
 		if err != nil {
 			return "", err
 		}
+		if m, _ := v.(map[string]any); c.scoped() && !c.keyOK(str(m["space"])) {
+			return "", fmt.Errorf("page %s: %w", id, c.outside())
+		}
 		return obsText(v), nil
 	case "spaces":
 		a, err := cfArgs(f[2:])
@@ -433,9 +446,16 @@ func (c *confluence) Show(ctx context.Context, cmd string) (string, error) {
 			return "", err
 		}
 		n := cfLimit(a)
+		sp1, sp2 := "", ""
+		if c.scoped() {
+			sp2 = "&keys=" + url.QueryEscape(strings.Join(c.keys, ","))
+			for _, k := range c.keys {
+				sp1 += "&spaceKey=" + url.QueryEscape(k)
+			}
+		}
 		v, err := c.via("spaces", map[string]func() (any, error){
-			"v1": func() (any, error) { return c.get(ctx, "/space?limit="+strconv.Itoa(n)) },
-			"v2": func() (any, error) { return c.getAt(ctx, cfV2, "/spaces?limit="+strconv.Itoa(n)) },
+			"v1": func() (any, error) { return c.get(ctx, "/space?limit="+strconv.Itoa(n)+sp1) },
+			"v2": func() (any, error) { return c.getAt(ctx, cfV2, "/spaces?limit="+strconv.Itoa(n)+sp2) },
 		})
 		if err != nil {
 			return "", err
@@ -443,6 +463,9 @@ func (c *confluence) Show(ctx context.Context, cmd string) (string, error) {
 		top, _ := v.(map[string]any)
 		var rows []map[string]any
 		for _, it := range cfResults(top) {
+			if c.scoped() && !c.keyOK(str(it["key"])) {
+				continue
+			}
 			rows = append(rows, map[string]any{"key": str(it["key"]), "name": str(it["name"]), "type": str(it["type"]), "status": str(it["status"])})
 		}
 		res := map[string]any{"shown": len(rows), "result": rows}
@@ -456,11 +479,20 @@ func (c *confluence) Show(ctx context.Context, cmd string) (string, error) {
 			return "", err
 		}
 		n := cfLimit(a)
+		if s := a["space"]; c.scoped() && s != "" && !c.keyOK(s) {
+			return "", fmt.Errorf("space %s: %w", s, c.outside())
+		}
 		fns := map[string]func() (any, error){
 			"v1": func() (any, error) {
 				cql := []string{"type = page"}
 				if s := a["space"]; s != "" {
 					cql = append(cql, "space = "+cfQuote(s))
+				} else if c.scoped() {
+					var in []string
+					for _, k := range c.keys {
+						in = append(in, cfQuote(k))
+					}
+					cql = append(cql, "space in ("+strings.Join(in, ",")+")")
 				}
 				if s := a["label"]; s != "" {
 					cql = append(cql, "label = "+cfQuote(s))
@@ -476,7 +508,9 @@ func (c *confluence) Show(ctx context.Context, cmd string) (string, error) {
 				base := c.cfBase(v)
 				var rows []map[string]any
 				for _, it := range cfResults(v) {
-					rows = append(rows, cfRow(it, base))
+					if row := cfRow(it, base); !c.scoped() || c.keyOK(str(row["space"])) {
+						rows = append(rows, row)
+					}
 				}
 				return cfListOut(rows, cfMore(v), n), nil
 			},
@@ -490,6 +524,12 @@ func (c *confluence) Show(ctx context.Context, cmd string) (string, error) {
 						return nil, err
 					}
 					q.Set("space-id", id)
+				} else if c.scoped() {
+					ids, err := c.scopeIDs(ctx)
+					if err != nil {
+						return nil, err
+					}
+					q.Set("space-id", strings.Join(ids, ","))
 				}
 				v, err := c.getAt(ctx, cfV2, "/pages?"+q.Encode())
 				if err != nil {
@@ -498,7 +538,9 @@ func (c *confluence) Show(ctx context.Context, cmd string) (string, error) {
 				base := c.cfBase(v)
 				var rows []map[string]any
 				for _, it := range cfResults(v) {
-					rows = append(rows, c.cfRow2(ctx, it, base, "page"))
+					if row := c.cfRow2(ctx, it, base, "page"); !c.scoped() || c.keyOK(str(row["space"])) {
+						rows = append(rows, row)
+					}
 				}
 				return cfListOut(rows, cfMore(v), n), nil
 			}
@@ -768,6 +810,11 @@ func (c *confluence) APIGet(ctx context.Context, path string) (any, bool, error)
 	if q.Get("limit") == "" && (len(seg) == 1 || len(seg) == 2 && seg[1] == "search" || seg[0] == "search") {
 		q.Set("limit", strconv.Itoa(cfPage))
 	}
+	if c.scoped() {
+		if q, err = c.scopeRead(ctx, api, seg, q); err != nil {
+			return nil, false, err
+		}
+	}
 	send := func(root, p string, q url.Values) (any, error) {
 		if len(q) > 0 {
 			p += "?" + q.Encode()
@@ -780,7 +827,11 @@ func (c *confluence) APIGet(ctx context.Context, path string) (any, bool, error)
 		if err := json.Unmarshal(b, &v); err != nil {
 			return nil, fmt.Errorf("GET %s: the answer is not JSON: %v", p, err)
 		}
-		return obsScrub(Redact(v)), nil
+		v = obsScrub(Redact(v))
+		if c.scoped() {
+			v = c.scopeFilter(ctx, v)
+		}
+		return v, nil
 	}
 	p := "/" + strings.Join(seg, "/")
 	if api == "v2" {
@@ -888,10 +939,15 @@ func (c *confluence) RawChange(ctx context.Context, r Raw, dry bool) (RawResult,
 			}
 		}
 	}
-	if v2 {
-		if !c.cloud {
-			return RawResult{DryRun: dry}, errors.New("path: the API v2 is Confluence Cloud's; this site has the API v1 (/content)")
+	if v2 && !c.cloud {
+		return RawResult{DryRun: dry}, errors.New("path: the API v2 is Confluence Cloud's; this site has the API v1 (/content)")
+	}
+	if c.scoped() {
+		if err := c.scopeWrite(ctx, r, v2); err != nil {
+			return RawResult{DryRun: dry}, err
 		}
+	}
+	if v2 {
 		return c.rawV2(ctx, r, dry)
 	}
 	res, err := c.rawV1(ctx, r, dry)

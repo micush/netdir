@@ -18,8 +18,6 @@ import (
 //	ntpdir   NTP Director: the same for NTP (port 12380)
 //	netdir   MCP Network Director: another one of these (port 22161); the devices it reaches are reachable here too (downstream.go)
 //	logdir   LogDirector: the syslog collector (logdir.go: read only, its own driver; port 443 of a gateway address)
-//	cfgdir   ConfigDirector: the clustered configuration backup (cfgdir.go: reads its backed-up devices, their versions and diffs;
-//	         with an rw key its own tools run a backup through device_mcp_write; port 443 of a gateway address)
 //	indir    InsightDirector: the clustered network management system (logdir.go, as the collectors: reads its devices, their state,
 //	         history and events; with an rw key its own tools add, change, move and remove devices through device_mcp_write; port 443)
 //	filedir  FileDirector: the clustered file sync (filedir.go: reads its status and files, and with an rw key writes a file; port 443 of a gateway address)
@@ -51,7 +49,7 @@ func newDirector(d Device, c Credential, kind string) (Driver, error) {
 	if c.Token == "" {
 		return nil, fmt.Errorf("device %s: a director needs an MCP key as the credential's token (Configure ▸ Monitoring ▸ MCP ▸ Keys on the director)", d.Name)
 	}
-	port := map[string]int{"dns": 53853, "ntp": 12380, "net": 22161, "log": 443, "flow": 443, "file": 443, "in": 443, "cfg": 443}[kind]
+	port := map[string]int{"dns": 53853, "ntp": 12380, "net": 22161, "log": 443, "flow": 443, "file": 443, "in": 443}[kind]
 	api, err := newAPIClient(d, port)
 	if err != nil {
 		return nil, err
@@ -76,8 +74,6 @@ func (m *director) product() (vendor, model string) {
 		return "FlowDirector", "flow collector"
 	case "in":
 		return "InsightDirector", "network management cluster"
-	case "cfg":
-		return "ConfigDirector", "configuration backup cluster"
 	case "file":
 		return "FileDirector", "file sync cluster"
 	}

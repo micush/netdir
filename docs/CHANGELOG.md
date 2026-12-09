@@ -1,38 +1,15 @@
 # Changelog
 
-## [v263] - 2026-12-08 — A cfgdir device turns purple while a backup is failing
+## [v262] - 2026-12-09 — Confluence: option `space` limits a device to a space
 
 ### Added
-- A `cfgdir` device is purple on the Topology page while ConfigDirector has a device whose last backup failed, or whose database archive failed (its own rule for the alert, read with `backup_devices`). A device never tried or no longer selected does not count. The tooltip gives the count.
-
-### Changed
-- The leak test now records the drivers that report alerts and resources but no API (`indir`, `cfgdir`).
+- Confluence option `space` (`IT`, or several keys separated by commas): the device reads and changes only inside those spaces, whatever the login can see. `show spaces` and `show pages` ask for them (a search is limited in its CQL), `show page` refuses a page of another space, and reads by path are limited the same way: lists ask for the spaces and drop other spaces' items, a page, blog post or comment is checked first, comments are read below their page, and a CQL search by path (`/search`, `/content/search`) is refused. A create must name a space of the device, and a write, label or comment must be on a page in one. A bad key is refused when the device is opened. `show platform` names the limit.
 
 ### Verified
-- `gofmt -l .`, `go build`, `go vet ./...`, `go test -race -count=1 ./...`, `CGO_ENABLED=0` vet and test, cross-compiles for linux amd64, arm64, arm, 386 and riscv64 (cgo off, so the PAM stub), `node --check` of the GUI scripts, `sh tools/leaktest.sh`.
-- The alerts against a real cfgdir v61 daemon here, with a fake `ssh`: none after a good backup, one after a failed one, none after the next good one.
+- `gofmt -l .`, `go build`, `go vet ./...`, `go test -race -count=1 ./...`, `CGO_ENABLED=0` vet and test, cross-compiles for linux amd64, arm64, arm, 386 and riscv64. New tests (`confluence_scope_test.go`) use a site with two spaces whose stub does not filter, and fail with the limit switched off.
 
 ### Not verified
-- The purple square in a browser against a running netdir daemon. A failed database archive against a real Infoblox or Technitium (stub only). A running netdir asks for alerts at most every 2 minutes, so the colour lags.
-
-## [v262] - 2026-12-08 — ConfigDirector (cfgdir) as a device
-
-### Added
-- Platform `cfgdir`: ConfigDirector, the configuration backup cluster, through its own MCP endpoint with an MCP key as the token (port 443 of a gateway address). Facts from `list_nodes`; `show devices`, `show versions DEVICE`, `show config DEVICE [version=] [offset=]`, `show diff DEVICE [from=] [to=] [context=] [hide_noise=]`, `show status`, `show nodes`, `show topology`. Its own tools (`backup_run`, the `files_*` tools) are reached with `device_mcp` and, with an rw key, `device_mcp_write`.
-- `show config` and `show diff` answer as plain text, and the configuration lines of `backup_get` and `backup_diff` are filtered with `RedactConfig` in both `device_show` and `device_mcp`: filtered as one JSON string, the first secret word would hide the rest of the configuration, and by key names alone nothing inside the text would be hidden.
-
-### Changed
-- The driver of the collectors splits its `show` parsing from the call (`parseShow`, `runShow`), so that cfgdir can use it.
-
-### Verified
-- `gofmt -l .`, `go build`, `go vet ./...`, `go test -race -count=1 ./...`, `CGO_ENABLED=0` vet and test, cross-compiles for linux amd64, arm64, arm, 386 and riscv64 (cgo off, so the PAM stub), `node --check` of the GUI scripts, `sh tools/leaktest.sh`.
-- The driver against a real cfgdir v61 daemon here, on its GUI port, with a fake `ssh` as the switch: facts, `backup_sync` and `backup_run` with an rw key, no `backup_run` for an ro key, versions, config, diff, and `backup_get` and `backup_diff` through the passthrough.
-
-### Not verified
-- A gateway address on port 443, a cluster of more than one node, a netdir daemon with the device added in the GUI (the driver was called from a test), the GUI in a browser.
-- A `backup_run` that takes more than 60 s: the HTTP client gives up waiting for the answer.
-- No interfaces, neighbors or resources (cfgdir has no tools for them), and no alerts: a failed backup does not turn the device purple.
-
+- Not run against a real Confluence. The v1 and v2 paths were written from Atlassian's documentation; a space that cannot be resolved (no such key, or a login that cannot see it) makes the reads of the device fail rather than open.
 ## [v261] - 2026-12-07 — CodeQL alerts: open redirect and key-file path
 
 ### Changed
