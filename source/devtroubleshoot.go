@@ -110,7 +110,7 @@ func (m *Mgmt) deviceTroubleshoot(raw json.RawMessage, actor string) (any, error
 			return l.LogSearch(ctx, logType, query, n)
 		})
 		es, _ := v.([]map[string]any)
-		return es, err
+		return devices.TsTrimLog(logType, es), err
 	}
 
 	// ---- who and which machines ----
@@ -485,6 +485,9 @@ func (m *Mgmt) deviceTroubleshoot(raw json.RawMessage, actor string) (any, error
 			}
 			out["firewall"] = fw
 		}
+	}
+	if lerr == nil {
+		note("firewall log entries are cut to the fields that matter here; the whole entry is in device_api_get (/api/?type=log&log-type=traffic&query=...)")
 	}
 	if len(notes) > 0 {
 		out["notes"] = notes

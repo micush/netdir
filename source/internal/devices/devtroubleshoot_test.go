@@ -53,3 +53,15 @@ func TestTroubleshootNames(t *testing.T) {
 		t.Errorf("none: %v", err)
 	}
 }
+
+func TestTsTrimLog(t *testing.T) {
+	e := map[string]any{"receive_time": "2026/12/10 08:00:00", "src": "10.1.1.5", "dst": "8.8.8.8", "app": "dns", "serial": "0123", "seqno": "99", "srcuser": "", "bytes": "10"}
+	got := TsTrimLog("traffic", []map[string]any{e})
+	if len(got) != 1 || len(got[0]) != 4 || got[0]["src"] != "10.1.1.5" || got[0]["serial"] != nil {
+		t.Fatalf("traffic: %v", got)
+	}
+	got = TsTrimLog("url", []map[string]any{{"a": "x", "@logid": "1", "b": ""}})
+	if len(got[0]) != 1 || got[0]["a"] != "x" {
+		t.Fatalf("unknown type keeps non-empty fields: %v", got)
+	}
+}

@@ -1,5 +1,19 @@
 # Changelog
 
+## [v265] - 2026-12-10 — `tshoot user` and `tshoot host`: the firewall log entries are cut to the useful fields
+
+### Fixed
+- `device_troubleshoot_user` (`tshoot user NAME`, `tshoot host NAME`, `GET /api/devices/troubleshoot`) could answer with over 200,000 characters, which an MCP client refuses to take in one answer ("saved to a file"; nothing came back). The answer holds the newest 50 traffic, 20 threat and 20 GlobalProtect log entries of the firewall, and each was the whole PAN-OS record (80 to 120 fields, about 2.5 KB as JSON). `hours=` and `devices=` did not help, because they bound only the Meraki part: the log entries are the newest ones whatever their age.
+
+### Changed
+- The log entries are cut to the fields that help when someone cannot get online or is slow (`TsTrimLog`, `internal/devices/devtroubleshoot.go`): addresses, NAT addresses, user, app, rule, action, ports, bytes, session end reason, severity and threat for traffic and threat; user, machine, event, status, stage, public and private address, gateway, portal, client version and reason for GlobalProtect. Empty fields are dropped. A log type without a list, or an entry none of whose fields is listed, keeps every field that has a value. The number of entries is unchanged. `notes` says the entries are cut and that the whole one is a `device_api_get` of `/api/?type=log&log-type=…&query=…` away. README updated.
+
+### Verified
+- `gofmt -l .`, `go build`, `go vet ./...`, `go test -race -count=1 ./...` (native, with PAM), `CGO_ENABLED=0` vet and test, cross-compiles for linux amd64, arm64, arm, 386 and riscv64 (cgo off, so the PAM stub), `node --check` of the GUI scripts, `sh tools/leaktest.sh`. New test `TestTsTrimLog`.
+
+### Not verified
+- Not run against a real Panorama or PAN-OS firewall, and the size of a real answer was not measured: the cause is taken from the code (untrimmed entries, no cap) and from the reported retries, which did not change the size. The field names in the lists are the PAN-OS log field names as the existing stubs and README use them; the ones only seen in a stub and not on real gear are `stage`, `login_duration`, `connection_method`, `location`, `selection_type`, `response_time`, `attempted_gateways`, `session_end_reason`, `repeatcnt` and `threatid`. An entry with none of them keeps all its fields, so a wrong name makes the answer larger, not empty.
+
 ## [v264] - 2026-12-09 — Confluence: option `space` limits a device to a space
 
 ### Added

@@ -115,6 +115,49 @@ const (
 
 func UrlQ(s string) string { return url.QueryEscape(s) }
 
+// tsLogFields are the fields of a firewall log entry that help when a user cannot get online or is slow.  PAN-OS answers every
+// entry with 80 to 120 fields (serials, sequence numbers, flags, counters, ...), about 2.5 KB each as JSON; 50 traffic, 20 threat and
+// 20 VPN entries came to 200 KB and more, which an MCP client refuses to take in one answer.  The entries are cut to these fields.
+var tsLogFields = map[string][]string{
+	"globalprotect": {"receive_time", "srcuser", "machinename", "eventid", "status", "stage", "public_ip", "private_ip", "gateway", "portal", "opsys", "client_ver", "reason", "error", "login_duration", "connection_method", "location", "selection_type", "response_time", "attempted_gateways"},
+	"traffic":       {"receive_time", "src", "dst", "natsrc", "natdst", "srcuser", "app", "rule", "action", "proto", "sport", "dport", "from", "to", "session_end_reason", "bytes_sent", "bytes_received", "elapsed", "category", "repeatcnt"},
+	"threat":        {"receive_time", "src", "dst", "srcuser", "app", "rule", "action", "severity", "threatid", "subtype", "direction", "category", "misc", "proto", "dport", "from", "to"},
+}
+
+// TsTrimLog keeps the useful fields of each log entry of a log type and drops the empty ones.  A log type without a list, and an
+// entry none of whose fields is in the list, keep every field that has a value.  The full entry is one device_api_get away.
+func TsTrimLog(logType string, es []map[string]any) []map[string]any {
+	keep := tsLogFields[logType]
+	out := make([]map[string]any, 0, len(es))
+	for _, e := range es {
+		t := make(map[string]any, len(keep))
+		for _, k := range keep {
+			if v, ok := e[k]; ok && tsHasValue(v) {
+				t[k] = v
+			}
+		}
+		if len(t) == 0 {
+			for k, v := range e {
+				if !strings.HasPrefix(k, "@") && tsHasValue(v) {
+					t[k] = v
+				}
+			}
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
+func tsHasValue(v any) bool {
+	switch x := v.(type) {
+	case nil:
+		return false
+	case string:
+		return strings.TrimSpace(x) != ""
+	}
+	return true
+}
+
 // ---- the CLI ----
 
 func RunTroubleshootUser(sock, user, host, hours string) {
