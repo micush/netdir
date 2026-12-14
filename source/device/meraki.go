@@ -361,7 +361,7 @@ func (m *meraki) ActiveAlerts(ctx context.Context) ([]string, error) {
 
 func (m *meraki) Config(context.Context) (string, error) { return "", ErrUnsupported }
 
-// ---- show NAME [network=ID] [serial=S] ----
+// ---- show NAME [network=ID] [serial=S], and show ping (meraki_ping.go), show speedtest (meraki_speedtest.go) ----
 
 var merakiShow = map[string]string{
 	"networks":    "/organizations/{org}/networks?perPage=1000",
@@ -389,15 +389,21 @@ func merakiShowNames() string {
 	return strings.Join(n, ", ")
 }
 
-// Show takes "show NAME [network=ID] [serial=SERIAL]": the dashboard reads above (org is the device's).
+// Show takes "show NAME [network=ID] [serial=SERIAL]": the dashboard reads above (org is the device's); or "show ping".
 func (m *meraki) Show(ctx context.Context, cmd string) (string, error) {
 	f := strings.Fields(cmd)
 	if len(f) < 2 || !strings.EqualFold(f[0], "show") || strings.Contains(cmd, "|") {
-		return "", errors.New("show NAME [network=ID] [serial=SERIAL], e.g. show networks; names: " + merakiShowNames())
+		return "", errors.New("show NAME [network=ID] [serial=SERIAL], e.g. show networks; names: " + merakiShowNames() + "; or " + merakiPingUse + "; or " + merakiSpeedUse)
+	}
+	if strings.EqualFold(f[1], "ping") {
+		return m.ping(ctx, f[2:])
+	}
+	if strings.EqualFold(f[1], "speedtest") {
+		return m.speedtest(ctx, f[2:])
 	}
 	p, ok := merakiShow[strings.ToLower(f[1])]
 	if !ok {
-		return "", fmt.Errorf("show %s: not a read the Meraki driver has; names: %s", f[1], merakiShowNames())
+		return "", fmt.Errorf("show %s: not a read the Meraki driver has; names: %s; or %s; or %s", f[1], merakiShowNames(), merakiPingUse, merakiSpeedUse)
 	}
 	net, serial := "", m.serial
 	for _, kv := range f[2:] {
@@ -481,7 +487,7 @@ func (m *meraki) APICatalog(context.Context) (any, error) {
 		"how": "GET /organizations, /organizations/{id}/networks, /organizations/{id}/devices, /organizations/{id}/devices/statuses, /organizations/{id}/appliance/uplink/statuses, " +
 			"/organizations/{id}/configurationChanges (what was changed, by whom), /networks/{id}/clients, /networks/{id}/wireless/ssids, /networks/{id}/appliance/vlans, " +
 			"/devices/{serial}, /devices/{serial}/switch/ports, /devices/{serial}/lldpCdp. ?perPage=N (up to 1000 for most lists) and ?timespan=SECONDS narrow an answer; further pages are not fetched. " +
-			"Only GET is sent. Administrators, SAML, SNMP, VPN and license paths are not read over MCP.",
+			"Only GET is sent. To ping from a device: device_show \"show ping TARGET\" (on an organization add serial=SERIAL; count=1-5). To speed test an MX: device_show \"show speedtest [interface=wan1]\" (it loads that uplink). Administrators, SAML, SNMP, VPN and license paths are not read over MCP.",
 		"examples": []string{"/organizations", "/organizations/{id}/networks", "/organizations/{id}/devices/statuses?perPage=1000", "/networks/{networkId}/clients?timespan=3600&perPage=100",
 			"/devices/{serial}/switch/ports/statuses", "/networks/{networkId}/appliance/firewall/l3FirewallRules"},
 	}, nil

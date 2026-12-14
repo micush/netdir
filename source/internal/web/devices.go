@@ -103,7 +103,7 @@ func (w *WebServer) HandleDeviceQuery(rw http.ResponseWriter, r *http.Request, s
 		}
 	}
 	to := devices.DeviceTimeout
-	if op == "config" || op == "routes" || op == "routing" || op == "firewall" || op == "api" || op == "api_catalog" || op == "resources" || op == "vlans" || op == "ports" {
+	if op == "config" || op == "routes" || op == "routing" || op == "firewall" || op == "api" || op == "api_catalog" || op == "resources" || op == "vlans" || op == "ports" || op == "show" && device.SlowShow(cmd) {
 		to = devices.DeviceConfigTO
 	}
 	core.Infof("devices: %q asked %s of %s (%d devices)", s.User, devices.OpLabel(op, cmd), q.Get("target"), len(picked))

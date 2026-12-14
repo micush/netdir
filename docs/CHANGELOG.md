@@ -1,5 +1,23 @@
 # Changelog
 
+## [v266] - 2026-12-14 — Meraki: read-only keys can ping from a device and speed test an MX
+
+### Added
+- `show ping TARGET [serial=SERIAL] [count=1-5]` on a `meraki` device (`device/meraki_ping.go`): the device pings the target through the dashboard's live tools (`POST /devices/{serial}/liveTools/ping`, then the job is read until it is complete, 25 s at most). It is a show, so read-only MCP keys and read-only GUI accounts may run it. It is the only `POST` a read sends: the path is fixed and only the checked target and count go in the body. `device_change_raw` stays closed to read-only callers.
+- An entry with the option `serial` pings from that device only. On an organization entry the serial must belong to the organization, and may be given as `****XXXX`, the form MCP callers are shown.
+
+- `show speedtest [serial=SERIAL] [interface=wan1|wan2|wan3|wan4]` on an MX (`device/meraki_speedtest.go`): the same live-tools job for `/devices/{serial}/liveTools/speedTest` (beta at Meraki), answered in Mbps. Read-only callers may run it too, although it fills the uplink while it runs. Other models are refused before anything is sent.
+
+### Changed
+- The `device_show` tool description, the Meraki API catalog, the README and the GUI help say how to ping and speed test.
+- `show speedtest` gets the 90 s device limit of the slow reads; the test is waited for 50 s.
+
+### Verified
+- `gofmt -l .`, `go build`, `go vet ./...`, `go test -race -count=1 ./...` (native, with PAM), `CGO_ENABLED=0` vet and test, cross-compiles for linux amd64, arm64, arm, 386 and riscv64 (cgo off, so the PAM stub), `sh tools/leaktest.sh`, `node --check` of the GUI scripts. New tests: `device/meraki_ping_test.go`, `device/meraki_speedtest_test.go`, and in `mcpdevices_test.go` a read-only key pinging while its own `POST` is refused.
+
+### Not verified
+- Not run against a real Meraki dashboard or device (stub only), so how long a real speed test takes is not known. The login's API key must be allowed to send the `POST`; Meraki answers 403 to a read-only dashboard administrator's key.
+
 ## [v265] - 2026-12-10 — `tshoot user` and `tshoot host`: the firewall log entries are cut to the useful fields
 
 ### Fixed

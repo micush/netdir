@@ -184,3 +184,46 @@ func TestMCPGatewaysFollowTheScope(t *testing.T) {
 		}
 	}
 }
+
+// a read-only key may ping from a Meraki device (a show), and still may not send a POST of its own
+func TestMCPReadOnlyKeyMerakiPing(t *testing.T) {
+	posts := make(chan string, 4)
+	dash := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" || r.URL.Path != "/api/v1/devices/Q2AA-BBBB-CCCC/liveTools/ping" {
+			http.NotFound(w, r)
+			return
+		}
+		posts <- r.URL.Path
+		w.WriteHeader(201)
+		_, _ = w.Write([]byte(`{"pingId":"7","status":"complete","request":{"serial":"Q2AA-BBBB-CCCC","target":"10.0.0.1"},"results":{"sent":5,"received":5}}`))
+	}))
+	t.Cleanup(dash.Close)
+	host, port, _ := net.SplitHostPort(dash.Listener.Addr().String())
+	p, _ := strconv.Atoi(port)
+	e, post := mcpEnv(t, "127.0.0.1")
+	key := testMCPKey()
+	keys, err := core.NormMCPKeys([]core.MCPKey{{Name: "reader", Access: "ro", Key: key}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sup := e.ws.Status.Sup()
+	sup.Mu.Lock()
+	sup.Dc.Settings.MCPKeys = keys
+	sup.Dc.Settings.DeviceCredentials = []device.Credential{{Name: "mk", Token: "APIKEY"}}
+	sup.Dc.Settings.Devices = []device.Device{{Name: "mx1", Platform: "meraki", Address: host, Port: p, Credential: "mk", Insecure: true,
+		Options: map[string]string{"serial": "Q2AA-BBBB-CCCC"}}}
+	attachDevices(sup.Dc)
+	sup.Mu.Unlock()
+	call := func(tool, args string) (string, bool) {
+		_, m := post(mcpCall(tool, args), "Authorization", "Bearer "+key)
+		return toolResult(t, m)
+	}
+	txt, isErr := call("device_show", `{"target":"mx1","command":"show ping 10.0.0.1"}`)
+	if isErr || !strings.Contains(txt, "received") || strings.Contains(txt, "Q2AA-BBBB-CCCC") || len(posts) != 1 {
+		t.Fatalf("ping as a read-only key: %v %d %s", isErr, len(posts), txt)
+	}
+	txt, isErr = call("device_change_raw", `{"target":"mx1","method":"POST","path":"/devices/Q2AA-BBBB-CCCC/liveTools/ping","body":"{\"target\":\"10.0.0.1\"}"}`)
+	if !isErr || !strings.Contains(txt, "read-only") || len(posts) != 1 {
+		t.Fatalf("a POST as a read-only key: %v %d %s", isErr, len(posts), txt)
+	}
+}
