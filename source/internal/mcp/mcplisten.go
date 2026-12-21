@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/netip"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -87,8 +88,25 @@ func (m *McpListeners) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/mcp", m.handleMCP)
 	m.w.RegisterOAuth(mux, true)
-	return mux
+	gui := m.w.Handler()
+	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if p := m.w.Policy.Load(); p != nil && p.GatewayGUIOn() && !mcpOnly(r.URL.Path) {
+			gui.ServeHTTP(rw, r)
+			return
+		}
+		mux.ServeHTTP(rw, r)
+	})
 }
+
+// mcpOnly says whether a path on a gateway address stays with the MCP routes while the GUI is served there too: /mcp and
+// the OAuth sign-in routes of MCP clients.  /api/sso/callback goes to the GUI, whose handler finishes both kinds of sign-in.
+func mcpOnly(path string) bool {
+	return path == "/mcp" || strings.HasPrefix(path, "/oauth/") || strings.HasPrefix(path, "/.well-known/oauth-")
+}
+
+// GatewayHandler serves a gateway address: /mcp always, and the GUI too unless web.gateway_gui is false, so the console is
+// at https://VIP/ (and the anycast addresses) on whichever node answers them; the sign-in holds on every node.
+func (m *McpListeners) GatewayHandler() http.Handler { return m.handler() }
 
 func freebindControl(network, address string, c syscall.RawConn) error {
 	var serr error

@@ -78,23 +78,32 @@ type SharedWebAuth struct {
 	FailedLoginWindowMinutes int    `json:"failed_login_window_minutes"`
 	LockoutMinutes           int    `json:"lockout_minutes"`
 	MinPasswordLength        int    `json:"min_password_length"`
-	ReadGroup                string `json:"read_group,omitempty"` // the read-only login groups
+	ReadGroup                string `json:"read_group,omitempty"`  // the read-only login groups
+	GatewayGUI               *bool  `json:"gateway_gui,omitempty"` // the GUI on the gateways' addresses (nil: on)
 }
 
 // sharedWebAuth is the document's WebAuth for a web block: nil while every value is the default.
 func sharedWebAuth(w WebConfig) *SharedWebAuth {
 	d := DefaultWeb()
 	if w.MaxFailedLogins == d.MaxFailedLogins && w.FailedLoginWindowMinutes == d.FailedLoginWindowMinutes &&
-		w.LockoutMinutes == d.LockoutMinutes && w.MinPassword() == DefaultMinPassword && w.ReadGroup == d.ReadGroup {
+		w.LockoutMinutes == d.LockoutMinutes && w.MinPassword() == DefaultMinPassword && w.ReadGroup == d.ReadGroup && w.GatewayGUIOn() {
 		return nil
 	}
-	return &SharedWebAuth{w.MaxFailedLogins, w.FailedLoginWindowMinutes, w.LockoutMinutes, w.MinPasswordLength, w.ReadGroup}
+	var gg *bool
+	if !w.GatewayGUIOn() {
+		f := false
+		gg = &f
+	}
+	return &SharedWebAuth{w.MaxFailedLogins, w.FailedLoginWindowMinutes, w.LockoutMinutes, w.MinPasswordLength, w.ReadGroup, gg}
 }
 
 func (a *SharedWebAuth) ApplyTo(w *WebConfig) {
 	if a != nil {
 		w.MaxFailedLogins, w.FailedLoginWindowMinutes, w.LockoutMinutes, w.MinPasswordLength, w.ReadGroup =
 			a.MaxFailedLogins, a.FailedLoginWindowMinutes, a.LockoutMinutes, a.MinPasswordLength, a.ReadGroup
+		w.GatewayGUI = a.GatewayGUI
+	} else {
+		w.GatewayGUI = nil // every value the default: the GUI on the gateways' addresses is on
 	}
 }
 

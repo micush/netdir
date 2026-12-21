@@ -201,8 +201,8 @@ file directly. Each group entry supports:
     When present, netdir sends hellos directly to each neighbor via unicast
     instead of multicast — required when peers are on different VNIs or
     separated by a routed boundary.
-  Every ACTIVE/FORWARD node answers on the VIP with a listener of its own for the MCP endpoint (/mcp) only, port
-  443 unless settings.mcp_port says otherwise; the GUI is not served on a gateway address. A node whose MCP
+  Every ACTIVE/FORWARD node answers on the VIP with a listener of its own for the MCP endpoint (/mcp) and the
+  GUI, port 443 unless settings.mcp_port says otherwise (web.gateway_gui false: no GUI there). A node whose MCP
   listener is not serving withdraws its anycast addresses. An explicit "groups": [] means no gateways.
 
 Shared settings ("settings" block, the same on every node of a cluster):

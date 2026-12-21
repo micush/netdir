@@ -13,7 +13,7 @@ import (
 	"netdir/internal/mcp"
 )
 
-// A listener per gateway address serves /mcp and nothing else; the set follows the configuration.
+// A listener per gateway address serves /mcp, and the console unless web.gateway_gui is false; the set follows the configuration.
 func TestMCPListenersFollowTheConfig(t *testing.T) {
 	e, _ := mcpEnv(t, "127.0.0.1 rw")
 	free, _ := net.Listen("tcp", "127.0.0.1:0")
@@ -40,14 +40,24 @@ func TestMCPListenersFollowTheConfig(t *testing.T) {
 	if res.StatusCode == 404 {
 		t.Fatalf("/mcp: %d", res.StatusCode)
 	}
-	for _, p := range []string{"/", "/api/session", "/metrics"} {
+	status := func(p string) int {
 		r, err := cl.Get(base + p)
 		if err != nil {
 			t.Fatal(err)
 		}
 		r.Body.Close()
-		if r.StatusCode != 404 {
-			t.Fatalf("%s on a gateway address: %d, want 404", p, r.StatusCode)
+		return r.StatusCode
+	}
+	if c := status("/"); c != 200 { // the console, by default
+		t.Fatalf("/ on a gateway address: %d, want 200", c)
+	}
+	pol := *e.ws.Policy.Load()
+	off := false
+	pol.GatewayGUI = &off
+	e.ws.Policy.Store(&pol)
+	for _, p := range []string{"/", "/api/session", "/metrics"} {
+		if c := status(p); c != 404 {
+			t.Fatalf("%s on a gateway address with gateway_gui off: %d, want 404", p, c)
 		}
 	}
 	// the gateway is paused here: its listener goes

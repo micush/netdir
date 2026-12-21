@@ -8,9 +8,9 @@ import (
 
 // The MCP endpoint on the gateways' addresses.  /mcp is not served by the web GUI's listener to a caller who came in on a
 // gateway address; it has a listener of its own on every address a gateway carries (the VIPs, the further addresses and the
-// anycast addresses), on settings.mcp_port (443 by default), and that listener serves /mcp and nothing else.  The GUI
-// keeps its own port and refuses a connection that arrived on a gateway address (noGatewayListener), so the page and the
-// API are reached on the node's own address only.
+// anycast addresses), on settings.mcp_port (443 by default), and that listener serves /mcp, the MCP sign-in routes while
+// sso_mcp is on, and the GUI unless web.gateway_gui is false.  The GUI's own port refuses a connection that arrived on a
+// gateway address (noGatewayListener), so on a gateway address the page and the API are on the MCP port.
 //
 // Each listener is bound with IP_FREEBIND, so it exists before the address does (an address that moves to this node with
 // the election, or is added by BGP) and keeps working while it comes and goes.  The set follows the configuration every few

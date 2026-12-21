@@ -27,6 +27,7 @@ type Session struct {
 	Devs     *DevScope `json:"-"` // the devices an MCP caller may use (devscope.go); nil: all
 	Hop      bool      `json:"-"` // handed over by another node (proxy.go): it does not hand a device request on again
 	Sso      bool      `json:"-"` // signed in with Google or Entra ID (sso.go): user is an e-mail address, checked against the list of users
+	Pushed   time.Time // when the other nodes were last told it is in use (web/sessshare.go)
 }
 
 type FailRec struct {

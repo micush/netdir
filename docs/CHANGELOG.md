@@ -1,5 +1,35 @@
 # Changelog
 
+## [v268] - 2026-12-21 — The GUI on the gateways' addresses, and one sign-in for the cluster
+
+### Added
+- A sign-in holds on every node. Sign-in, sign-out and use of a session (at most once a minute) are sent to the other nodes
+  over the cluster's signed channel; a node handed a cookie it does not know asks the others once. Only the hash of the
+  cookie travels. TCP connection state is not shared.
+
+### Changed
+- The gateways' addresses (each VIP, further address and anycast address, port 443 by default: `settings.mcp_port`) serve the
+  GUI as well as `/mcp`, at the owner's request. It is on by default, so **after the upgrade the sign-in page, the API and
+  `/metrics` (under its own access rules) of a console that can change network devices are reachable from whoever reaches
+  those addresses.** Configure ▸ Web GUI ▸ "Also on the gateways' addresses" (`web.gateway_gui`, shared) turns it off.
+- The MCP sign-in (OAuth) routes on those addresses are served as before. `/api/sso/callback` there now goes to the GUI's
+  handler, which finishes both the console's and an MCP client's sign-in.
+- The GUI's own port still refuses a connection to a gateway address.
+- The cluster's `broadcast` is now exported as `Broadcast`. `TestMCPListenersFollowTheConfig` expects the GUI.
+- Older versions refuse a config file that contains `gateway_gui` (saving the Web GUI page writes it): remove the key before
+  going back.
+
+### Verified
+- gofmt, build, vet, race tests, vet and tests with cgo off, cross-builds for amd64, arm64, arm, 386, riscv64, `node --check`.
+- Two daemons with real PAM on 127.0.0.1: a sign-in on one worked on the other, also after the other restarted with no saved
+  sessions; signing out on the second ended it on both.
+- One daemon with a gateway on 127.0.0.60 (lo): console, sign-in and API on `https://VIP/`; the OAuth metadata, registration
+  and `/mcp` refusal answered with the GUI on and off; Chromium, light and dark, including unticking the new box.
+
+### Not verified
+- A complete single sign-on with a real provider (console or MCP) through a gateway address, a failover of a real VIP
+  between separate hosts, anycast over BGP/OSPF, IPv6, LDAP across nodes, and a rolling update from v267.
+
 ## [v267] - 2026-12-17 — BFD by address family, for BGP and OSPF
 
 ### Changed

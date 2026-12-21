@@ -110,6 +110,7 @@ function ldapTab(obj) {
 
 const WEB_FIELDS = [
   { k: "listen", l: "Listen address", t: "port", def: "22161", hint: "Port, or address:port." },
+  { shared: true, k: "gateway_gui", l: "Also on the gateways' addresses (VIPs, anycast), MCP port", t: "bool", def: true },
   { shared: true, k: "group", l: "Login groups", t: "text", hint: "Separated by commas." },
   { shared: true, k: "read_group", l: "Read-only groups", t: "text", hint: "Same form. Empty: nobody." },
   { k: "pam_service", l: "PAM service", t: "text" },
@@ -816,7 +817,7 @@ function fieldset(specs, obj, asCards) {
     const v = obj[f.k];
     let input, get;
     if (f.t === "bool") {
-      input = h("input", { type: "checkbox", checked: !!v });
+      input = h("input", { type: "checkbox", checked: v == null && f.def === true ? true : !!v });   // def: true is on while unset
       get = () => input.checked;
       grid.append(h("label", { class: "f check" }, input, f.l, sharedTag(f)));
       getters[f.k] = get;
