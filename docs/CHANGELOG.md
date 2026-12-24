@@ -1,5 +1,19 @@
 # Changelog
 
+## [v269] - 2026-12-24 — Ctrl-click a chevron: all of them
+
+### Added
+- Ctrl-click (⌘-click on a Mac) on a chevron opens or closes all of them: the headings of the sidebar, and the cards and lines of a page that
+  fold. The one clicked says which way. The sidebar then keeps all headings open from page to page, until a heading is clicked without Ctrl.
+
+### Verified
+- `gofmt`, `go vet`, `go test -race -count=1 ./...`, `CGO_ENABLED=0` vet and tests; builds for linux/amd64, arm64, arm, 386 and riscv64
+  (cross-builds have no PAM; only the native amd64 build does). `node --check` and ESLint `no-undef` over the scripts.
+- In Chromium with the daemon running and a PAM sign-in: the sidebar and the cards of Configure ▸ Web GUI.
+
+### Not verified
+- ⌘-click on a Mac; more than one node.
+
 ## [v268] - 2026-12-21 — The GUI on the gateways' addresses, and one sign-in for the cluster
 
 ### Added
